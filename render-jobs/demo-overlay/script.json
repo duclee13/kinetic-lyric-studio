@@ -14,6 +14,12 @@
       "glassFrame": false,
       "raindrops": false,
       "vignette": false,
+      "cinema3d": {
+        "enabled": false,
+        "intensity": 0.65,
+        "parallaxDepth": 0.65,
+        "filmGrain": 0.14
+      },
       "seed": 202601
     }
   },
@@ -59,6 +65,14 @@
           "color": "#FFFFFF",
           "glowColor": "#FFFFFF",
           "glowBlur": 18,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.2,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6
+          },
           "animIn": "wipe-ltr",
           "animInDuration": 0.65,
           "animOut": "cross-fade"
@@ -343,6 +357,14 @@
           "color": "#FFFFFF",
           "glowColor": "#FFFFFF",
           "glowBlur": 18,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.2,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6
+          },
           "animIn": "wipe-ltr",
           "animInDuration": 0.6,
           "animOut": "cross-fade",
@@ -659,6 +681,14 @@
           "color": "#D1E8CE",
           "glowColor": "#A7F3D0",
           "glowBlur": 22,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.22,
+            "effect": "glow-surge",
+            "layout": "inline-center",
+            "blurPx": 6
+          },
           "animIn": "wipe-ltr",
           "animInDuration": 0.85,
           "animOut": "fade",

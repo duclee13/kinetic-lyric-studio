@@ -1,10 +1,12 @@
 import type {
+  Cinema3DConfig,
   FontRole,
   OverlayScene,
   OverlayScript,
   OverlayToken,
   SpotifyTrack,
   TextAlignMode,
+  WordByWordConfig,
 } from '../types/overlay';
 import {
   buildCanvasFont,
@@ -31,6 +33,27 @@ export interface RendererOptions {
   externalBgSource?: HTMLVideoElement | HTMLImageElement | null;
 }
 
+interface ResolvedCinema3D {
+  enabled: boolean;
+  intensity: number;
+  parallaxDepth: number;
+  filmGrain: number;
+  chromaticAberration: number;
+}
+
+interface CinemaCameraState {
+  active: boolean;
+  intensity: number;
+  parallaxDepth: number;
+  chromaticPx: number;
+  swayX: number;
+  swayY: number;
+  rollRad: number;
+  skewX: number;
+  skewY: number;
+  zoom: number;
+}
+
 interface StarParticle {
   x0: number;
   y0: number;
@@ -40,6 +63,7 @@ interface StarParticle {
   driftX: number;
   twinkleFreq: number;
   twinklePhase: number;
+  depth: number;
 }
 
 interface SparkleDiamond {
@@ -138,12 +162,14 @@ export class KineticRenderer {
   private fxCtx: CanvasRenderingContext2D;
   private spotifyCanvas: HTMLCanvasElement;
   private spotifyCtx: CanvasRenderingContext2D;
+  private grainTiles: HTMLCanvasElement[] = [];
 
   private stars: StarParticle[] = [];
   private sparkles: SparkleDiamond[] = [];
   private bokehOrbs: BokehOrb[] = [];
   private rainBeads: RainBead[] = [];
   private rainStreaks: RainStreak[] = [];
+  private camPhases: [number, number, number] = [0.4, 1.9, 3.7];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -210,9 +236,13 @@ export class KineticRenderer {
 
   private rebuildParticles(): void {
     const bg = this.script.meta.background;
-    const rand = createSeededRandom(bg.seed || 2026);
+    const seed = bg.seed || 2026;
+    const rand = createSeededRandom(seed);
 
-    // 1. Deterministic stars / dust particles
+    // Seeded harmonic camera phases for deterministic 3D cinema sway
+    this.camPhases = [rand() * Math.PI * 2, rand() * Math.PI * 2, rand() * Math.PI * 2];
+
+    // 1. Deterministic stars / dust particles with depth attribute for 3D parallax
     const starTotal = clamp(Math.round(bg.starCount), 0, 1200);
     this.stars = [];
     for (let i = 0; i < starTotal; i++) {
@@ -225,6 +255,7 @@ export class KineticRenderer {
         driftX: (rand() - 0.5) * 3.8,
         twinkleFreq: 0.9 + rand() * 2.4,
         twinklePhase: rand() * Math.PI * 2,
+        depth: 0.4 + rand() * 1.4,
       });
     }
 
@@ -291,6 +322,158 @@ export class KineticRenderer {
         });
       }
     }
+
+    // 5. Pre-generate 4 deterministic 128x128 35mm analog film grain tiles (fast tiled pattern)
+    this.buildFilmGrainTiles(seed ^ 0x9e3779b9);
+  }
+
+  private buildFilmGrainTiles(grainSeed: number): void {
+    if (typeof document === 'undefined') return;
+    const size = 128;
+    this.grainTiles = [];
+
+    for (let k = 0; k < 4; k++) {
+      const tile = document.createElement('canvas');
+      tile.width = size;
+      tile.height = size;
+      const gCtx = tile.getContext('2d');
+      if (!gCtx) continue;
+
+      const img = gCtx.createImageData(size, size);
+      const data = img.data;
+      const r = createSeededRandom(grainSeed + k * 7919);
+
+      for (let p = 0; p < data.length; p += 4) {
+        // Approximate Gaussian-like organic silver halide grain distribution
+        const sample = (r() + r() + r()) / 3;
+        const lum = Math.round(sample * 255);
+        data[p] = lum;
+        data[p + 1] = lum;
+        data[p + 2] = lum;
+        data[p + 3] = Math.round(Math.abs(sample - 0.5) * 2 * 220);
+      }
+
+      gCtx.putImageData(img, 0, 0);
+      this.grainTiles.push(tile);
+    }
+  }
+
+  private resolveCinema3D(): ResolvedCinema3D {
+    const raw: Cinema3DConfig | undefined =
+      this.script.meta.background.cinema3d ?? this.script.meta.cinema3d;
+    if (!raw || !raw.enabled) {
+      return {
+        enabled: false,
+        intensity: 0,
+        parallaxDepth: 0,
+        filmGrain: 0,
+        chromaticAberration: 0,
+      };
+    }
+
+    const intensity = clamp(raw.intensity ?? 0.75, 0, 3);
+    const parallaxDepth = clamp(raw.parallaxDepth ?? 0.7, 0, 3);
+    const filmGrain = clamp(raw.filmGrain ?? 0.2, 0, 1);
+    const chromaticAberration = clamp(raw.chromaticAberration ?? intensity * 0.75, 0, 3);
+
+    return {
+      enabled: true,
+      intensity,
+      parallaxDepth,
+      filmGrain,
+      chromaticAberration,
+    };
+  }
+
+  private computeCinemaCamera(t: number, cfg: ResolvedCinema3D): CinemaCameraState {
+    if (!cfg.enabled || (cfg.intensity <= 0.001 && cfg.parallaxDepth <= 0.001)) {
+      return {
+        active: false,
+        intensity: 0,
+        parallaxDepth: 0,
+        chromaticPx: 0,
+        swayX: 0,
+        swayY: 0,
+        rollRad: 0,
+        skewX: 0,
+        skewY: 0,
+        zoom: 1,
+      };
+    }
+
+    const scale = this.getScale();
+    const I = cfg.intensity;
+    const P = cfg.parallaxDepth;
+    const [p0, p1, p2] = this.camPhases;
+
+    // Multi-harmonic organic Lissajous gimbal drift (non-repeating natural handheld feel)
+    const waveX =
+      Math.sin(t * 0.62 + p0) * 0.58 +
+      Math.sin(t * 1.19 + p1) * 0.28 +
+      Math.cos(t * 1.91 + p2) * 0.14;
+    const waveY =
+      Math.cos(t * 0.54 + p1) * 0.6 +
+      Math.sin(t * 1.07 + p2) * 0.26 +
+      Math.sin(t * 1.73 + p0) * 0.14;
+    const waveRoll =
+      Math.sin(t * 0.47 + p2) * 0.68 + Math.cos(t * 0.94 + p0) * 0.32;
+
+    const swayX = waveX * 19 * I * scale;
+    const swayY = waveY * 13 * I * scale;
+    const rollRad = waveRoll * 0.0185 * I;
+    const skewX = Math.sin(t * 0.71 + p1) * 0.0135 * I;
+    const skewY = Math.cos(t * 0.58 + p0) * 0.0085 * I;
+    // Gentle overscan zoom keeps corners covered during camera roll/parallax sway
+    const zoom = 1 + (0.022 + 0.012 * Math.sin(t * 0.44 + p0)) * Math.max(I, P * 0.65);
+    const chromaticPx =
+      cfg.chromaticAberration * (0.75 + 0.45 * Math.abs(waveX)) * 1.35 * scale;
+
+    return {
+      active: true,
+      intensity: I,
+      parallaxDepth: P,
+      chromaticPx,
+      swayX,
+      swayY,
+      rollRad,
+      skewX,
+      skewY,
+      zoom,
+    };
+  }
+
+  /**
+   * Applies multi-plane 3D camera perspective & parallax transform to the current Canvas layer.
+   * Far layers use smaller depth (0.35), hero lyrics use mid-near (1.25), foreground lens dust uses (1.85).
+   */
+  private withCinemaPlane(
+    ctx: CanvasRenderingContext2D,
+    cam: CinemaCameraState,
+    depthFactor: number,
+    draw: () => void
+  ): void {
+    if (!cam.active) {
+      draw();
+      return;
+    }
+
+    const { width: W, height: H } = this;
+    const pMult = 0.25 + 0.75 * cam.parallaxDepth;
+    const tx = cam.swayX * depthFactor * pMult;
+    const ty = cam.swayY * depthFactor * pMult;
+    const rot = cam.rollRad * (0.45 + 0.55 * depthFactor);
+    const skX = cam.skewX * depthFactor;
+    const skY = cam.skewY * depthFactor;
+    const z = 1 + (cam.zoom - 1) * (0.65 + 0.35 * depthFactor);
+
+    ctx.save();
+    ctx.translate(W / 2 + tx, H / 2 + ty);
+    ctx.rotate(rot);
+    ctx.transform(1, skY, skX, 1, 0, 0);
+    ctx.scale(z, z);
+    ctx.translate(-W / 2, -H / 2);
+    draw();
+    ctx.restore();
   }
 
   private getScale(): number {
@@ -302,7 +485,6 @@ export class KineticRenderer {
   private resolveX(x: number, zone?: OverlayScene['zone']): number {
     const designW = this.script.meta.width || 1024;
     let px = Math.abs(x) <= 1.5 ? x * this.width : (x / designW) * this.width;
-    // Gentle zone guard if coordinates were authored normalized near center while zone explicitly offsets
     if (zone === 'left' && Math.abs(x - 0.5) < 0.001) {
       px = this.width * 0.28;
     } else if (zone === 'right' && Math.abs(x - 0.5) < 0.001) {
@@ -325,20 +507,26 @@ export class KineticRenderer {
   public renderAtTime(timeSec: number): void {
     const t = clamp(timeSec, 0, Math.max(0.01, this.script.meta.duration + 0.5));
     const mode = this.script.meta.mode;
+    const cinemaCfg = this.resolveCinema3D();
+    const cam = this.computeCinemaCamera(t, cinemaCfg);
 
     if (mode === 'spotify') {
-      this.renderSpotifyMode(t);
+      this.renderSpotifyMode(t, cinemaCfg, cam);
     } else if (mode === 'aesthetic') {
-      this.renderAestheticMode(t);
+      this.renderAestheticMode(t, cinemaCfg, cam);
     } else {
-      this.renderOverlayMode(t);
+      this.renderOverlayMode(t, cinemaCfg, cam);
     }
   }
 
   // =========================================================================
   // MODE 1: OVERLAY (#000000 Pure Black for Screen / Lighten Blend)
   // =========================================================================
-  private renderOverlayMode(t: number): void {
+  private renderOverlayMode(
+    t: number,
+    cinemaCfg: ResolvedCinema3D,
+    cam: CinemaCameraState
+  ): void {
     const { ctx, width: W, height: H } = this;
     const bg = this.script.meta.background;
     const isTransparent = this.options.transparentComposite || bg.type === 'transparent';
@@ -350,25 +538,52 @@ export class KineticRenderer {
       ctx.fillRect(0, 0, W, H);
     }
 
-    // Upward drifting white star/dust field (vy ≈ -8.5 px/s at 576p)
-    this.drawStarField(ctx, t, 1.0);
+    // Far plane: Upward drifting white star/dust field (with 3D depth parallax if cinema3d enabled)
+    this.withCinemaPlane(ctx, cam, 0.55, () => {
+      this.drawStarField(ctx, t, 1.0, cam);
+    });
 
-    if (bg.sparkles) {
-      this.drawSparkleDiamonds(ctx, t, 0.85, false);
+    if (bg.glassFrame) {
+      this.withCinemaPlane(ctx, cam, 0.88, () => {
+        this.drawRoundedGlassFrame(ctx, t, 0.92);
+      });
     }
 
-    this.renderActiveScenes(ctx, t, 1.0);
+    if (bg.sparkles) {
+      this.withCinemaPlane(ctx, cam, 1.65, () => {
+        this.drawSparkleDiamonds(ctx, t, 0.88, false);
+      });
+    }
+
+    if (bg.raindrops) {
+      this.withCinemaPlane(ctx, cam, 1.78, () => {
+        this.drawRaindropsOnGlass(ctx, t, 0.72);
+      });
+    }
+
+    // Hero lyric plane (mid-near parallax)
+    this.withCinemaPlane(ctx, cam, 1.22, () => {
+      this.renderActiveScenes(ctx, t, 1.0, cam);
+    });
 
     if (!isTransparent && bg.vignette) {
       this.drawVignette(ctx, 0.45);
+    }
+
+    if (cinemaCfg.enabled && cinemaCfg.filmGrain > 0.01) {
+      this.drawFilmGrain(ctx, t, cinemaCfg.filmGrain * 0.7, isTransparent);
     }
     ctx.restore();
   }
 
   // =========================================================================
-  // MODE 2: AESTHETIC (2-Phase Rap Kinetic + POV Rounded Glass Frame)
+  // MODE 2: AESTHETIC (2-Phase Rap Kinetic + POV Rounded Glass Frame + 3D Wave)
   // =========================================================================
-  private renderAestheticMode(t: number): void {
+  private renderAestheticMode(
+    t: number,
+    cinemaCfg: ResolvedCinema3D,
+    cam: CinemaCameraState
+  ): void {
     const { ctx, width: W, height: H } = this;
     const bg = this.script.meta.background;
     const isTransparent = this.options.transparentComposite || bg.type === 'transparent';
@@ -376,32 +591,46 @@ export class KineticRenderer {
     ctx.save();
     ctx.clearRect(0, 0, W, H);
 
+    // Plane 0 (Far): Backdrop / external video + twilight bokeh
     if (!isTransparent) {
-      if (this.options.externalBgSource) {
-        this.drawCoverMedia(ctx, this.options.externalBgSource);
-        ctx.fillStyle = 'rgba(6, 8, 16, 0.42)';
-        ctx.fillRect(0, 0, W, H);
-      } else if (bg.type === 'black') {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(0, 0, W, H);
-      } else {
-        this.drawMoodyTwilightBackdrop(ctx, t);
-      }
+      this.withCinemaPlane(ctx, cam, 0.36, () => {
+        if (this.options.externalBgSource) {
+          this.drawCoverMedia(ctx, this.options.externalBgSource);
+          ctx.fillStyle = 'rgba(6, 8, 16, 0.42)';
+          ctx.fillRect(0, 0, W, H);
+        } else if (bg.type === 'black') {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, W, H);
+        } else {
+          this.drawMoodyTwilightBackdrop(ctx, t);
+        }
+      });
 
       if (bg.vignette !== false) {
         this.drawVignette(ctx, 0.58);
       }
     }
 
-    // Light leak (warm crimson/amber glow at corners)
-    if (bg.lightLeak !== false) {
-      this.drawLightLeaks(ctx, t, isTransparent ? 0.65 : 0.88);
+    // Subtle 3D anamorphic light-wave ribbons sweeping behind glass
+    if (cinemaCfg.enabled && cinemaCfg.intensity > 0.05) {
+      this.withCinemaPlane(ctx, cam, 0.62, () => {
+        this.drawCinemaAnamorphicWaves(ctx, t, cinemaCfg.intensity, isTransparent ? 0.55 : 0.9);
+      });
     }
 
-    // Subtle dust stars
-    this.drawStarField(ctx, t, 0.78);
+    // Light leak (warm crimson/amber glow at corners)
+    if (bg.lightLeak !== false) {
+      this.withCinemaPlane(ctx, cam, 0.72, () => {
+        this.drawLightLeaks(ctx, t, isTransparent ? 0.65 : 0.88);
+      });
+    }
 
-    // Determine whether Rounded Glass Frame should display (supports per-scene override for 2-phase videos)
+    // Floating dust stars
+    this.withCinemaPlane(ctx, cam, 0.58, () => {
+      this.drawStarField(ctx, t, 0.78, cam);
+    });
+
+    // Plane 1 (Mid): Rounded Glass Frame
     const activeScenes = this.getScenesAtTime(t);
     let glassWeight = bg.glassFrame ? 1 : 0;
     if (activeScenes.length > 0) {
@@ -411,26 +640,33 @@ export class KineticRenderer {
       }
     }
     if (glassWeight > 0.01) {
-      this.drawRoundedGlassFrame(ctx, t, glassWeight);
+      this.withCinemaPlane(ctx, cam, 0.92, () => {
+        this.drawRoundedGlassFrame(ctx, t, glassWeight);
+      });
     }
 
-    // Sparkle Diamonds + Bottom-left color-shifting star icon
+    // Plane 2 (Hero): Kinetic / dual-layer / word-by-word / letter-shatter lyrics
+    this.withCinemaPlane(ctx, cam, 1.3, () => {
+      this.renderActiveScenes(ctx, t, 1.0, cam);
+    });
+
+    // Plane 3 (Near Foreground): Sparkle Diamonds + Bottom-left color-shifting star + Raindrops
     if (bg.sparkles !== false) {
-      this.drawSparkleDiamonds(
-        ctx,
-        t,
-        1.0,
-        bg.bottomLeftStar !== false && glassWeight > 0.15
-      );
+      this.withCinemaPlane(ctx, cam, 1.72, () => {
+        this.drawSparkleDiamonds(
+          ctx,
+          t,
+          1.0,
+          bg.bottomLeftStar !== false && glassWeight > 0.15
+        );
+      });
     }
 
-    // Raindrops if toggled on in aesthetic mode
     if (bg.raindrops) {
-      this.drawRaindropsOnGlass(ctx, t, 0.85);
+      this.withCinemaPlane(ctx, cam, 1.85, () => {
+        this.drawRaindropsOnGlass(ctx, t, 0.85);
+      });
     }
-
-    // Render kinetic / dual-layer / shatter lyrics
-    this.renderActiveScenes(ctx, t, 1.0);
 
     // Scene transition flash / whip-blur overlay accent
     for (const { scene } of activeScenes) {
@@ -443,13 +679,22 @@ export class KineticRenderer {
       }
     }
 
+    // 35mm Deterministic Film Grain pass
+    if (cinemaCfg.enabled && cinemaCfg.filmGrain > 0.01) {
+      this.drawFilmGrain(ctx, t, cinemaCfg.filmGrain, isTransparent);
+    }
+
     ctx.restore();
   }
 
   // =========================================================================
-  // MODE 3: SPOTIFY (Procedural Dark Spotify UI + Blur + Raindrops + 2-Line Glow)
+  // MODE 3: SPOTIFY (Procedural Dark Spotify UI + Blur + Raindrops + 3D Wave)
   // =========================================================================
-  private renderSpotifyMode(t: number): void {
+  private renderSpotifyMode(
+    t: number,
+    cinemaCfg: ResolvedCinema3D,
+    cam: CinemaCameraState
+  ): void {
     const { ctx, spotifyCtx, spotifyCanvas, width: W, height: H } = this;
     const sp = this.script.meta.spotify;
     const bg = this.script.meta.background;
@@ -464,7 +709,6 @@ export class KineticRenderer {
     const activeTrack = playlist[activeIndex];
     const scrollDur = Math.max(0.4, sp?.scrollDuration ?? 3.0);
 
-    // Compute blur progression & outro unblur
     const blurIn = smoothstep(scrollDur - 0.08, scrollDur + 0.55, t);
     const outroStart = sp?.unblurOutro ? Math.max(scrollDur + 1.0, duration - 1.65) : Infinity;
     const blurOut = sp?.unblurOutro ? 1 - smoothstep(outroStart, duration - 0.2, t) : 1;
@@ -473,49 +717,91 @@ export class KineticRenderer {
     // 1. Render crisp dark-mode Spotify playlist UI to offscreen spotifyCanvas
     this.drawSpotifyPlaylistUI(spotifyCtx, t, playlist, activeIndex, scrollDur);
 
-    // 2. Composite Spotify UI onto main stage with animated Gaussian Blur
+    // 2. Plane 0 (Far): Composite Spotify UI onto main stage with animated Gaussian Blur
     ctx.save();
     ctx.clearRect(0, 0, W, H);
 
-    if (blurFactor > 0.015) {
-      const blurPx = blurFactor * 14.5 * scale;
-      const pad = Math.ceil(blurPx * 1.8);
-      ctx.save();
-      ctx.filter = `blur(${blurPx.toFixed(2)}px)`;
-      ctx.drawImage(spotifyCanvas, -pad, -pad, W + pad * 2, H + pad * 2);
-      ctx.restore();
+    // Ramp 3D camera sway smoothly after playlist selection so intro scroll stays crisp & legible
+    const activeCam: CinemaCameraState =
+      cam.active && blurFactor > 0.02
+        ? {
+            ...cam,
+            swayX: cam.swayX * blurFactor,
+            swayY: cam.swayY * blurFactor,
+            rollRad: cam.rollRad * blurFactor,
+            skewX: cam.skewX * blurFactor,
+            skewY: cam.skewY * blurFactor,
+            zoom: lerp(1, cam.zoom, blurFactor),
+            chromaticPx: cam.chromaticPx * blurFactor,
+          }
+        : { ...cam, active: false };
 
-      // Frosted dark glass tint for lyric contrast
-      const glassGrad = ctx.createLinearGradient(0, 0, 0, H);
-      glassGrad.addColorStop(0, `rgba(6, 10, 16, ${(0.52 * blurFactor).toFixed(3)})`);
-      glassGrad.addColorStop(0.5, `rgba(8, 12, 20, ${(0.46 * blurFactor).toFixed(3)})`);
-      glassGrad.addColorStop(1, `rgba(5, 8, 14, ${(0.62 * blurFactor).toFixed(3)})`);
-      ctx.fillStyle = glassGrad;
-      ctx.fillRect(0, 0, W, H);
-    } else {
-      ctx.drawImage(spotifyCanvas, 0, 0, W, H);
+    this.withCinemaPlane(ctx, activeCam, 0.38, () => {
+      if (blurFactor > 0.015) {
+        const blurPx = blurFactor * 14.5 * scale;
+        const pad = Math.ceil(blurPx * 1.8);
+        ctx.save();
+        ctx.filter = `blur(${blurPx.toFixed(2)}px)`;
+        ctx.drawImage(spotifyCanvas, -pad, -pad, W + pad * 2, H + pad * 2);
+        ctx.restore();
+
+        const glassGrad = ctx.createLinearGradient(0, 0, 0, H);
+        glassGrad.addColorStop(0, `rgba(6, 10, 16, ${(0.52 * blurFactor).toFixed(3)})`);
+        glassGrad.addColorStop(0.5, `rgba(8, 12, 20, ${(0.46 * blurFactor).toFixed(3)})`);
+        glassGrad.addColorStop(1, `rgba(5, 8, 14, ${(0.62 * blurFactor).toFixed(3)})`);
+        ctx.fillStyle = glassGrad;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        ctx.drawImage(spotifyCanvas, 0, 0, W, H);
+      }
+    });
+
+    if (cinemaCfg.enabled && cinemaCfg.intensity > 0.05 && blurFactor > 0.05) {
+      this.withCinemaPlane(ctx, activeCam, 0.65, () => {
+        this.drawCinemaAnamorphicWaves(ctx, t, cinemaCfg.intensity, 0.55 * blurFactor);
+      });
     }
 
-    // 3. Keep floating Now-Playing Active Track Bar prominent & sharp!
+    if (bg.glassFrame && blurFactor > 0.05) {
+      this.withCinemaPlane(ctx, activeCam, 0.88, () => {
+        this.drawRoundedGlassFrame(ctx, t, 0.72 * blurFactor);
+      });
+    }
+
+    // 3. Prominent Now-Playing Bar
     const barAppear = smoothstep(scrollDur * 0.58, scrollDur * 0.9, t);
     if (barAppear > 0.01) {
-      this.drawSpotifyNowPlayingBar(ctx, t, activeTrack, barAppear, blurFactor);
-    }
-
-    // 4. Raindrops & sliding water streaks on frosted glass
-    if (bg.raindrops !== false && blurFactor > 0.02) {
-      this.drawRaindropsOnGlass(ctx, t, blurFactor);
+      this.withCinemaPlane(ctx, activeCam, 0.95, () => {
+        this.drawSpotifyNowPlayingBar(ctx, t, activeTrack, barAppear, blurFactor);
+      });
     }
 
     // Subtle floating dust particles during lyric section
     if (bg.starCount > 0 && blurFactor > 0.05) {
-      this.drawStarField(ctx, t, 0.45 * blurFactor);
+      this.withCinemaPlane(ctx, activeCam, 0.65, () => {
+        this.drawStarField(ctx, t, 0.45 * blurFactor, activeCam);
+      });
     }
 
-    // 5. Fixed Song Header (Rotating Star + SONG TITLE + — ARTIST —) & 2-Line Glowing Lyrics
+    // 4. Plane 2 (Hero): Fixed Song Header & 2-Line Word-by-Word Glowing Lyrics
     if (blurFactor > 0.03) {
-      this.drawSpotifyCenterHeader(ctx, t, activeTrack, blurFactor);
-      this.renderActiveScenes(ctx, t, blurFactor);
+      this.withCinemaPlane(ctx, activeCam, 1.28, () => {
+        this.drawSpotifyCenterHeader(ctx, t, activeTrack, blurFactor);
+        this.renderActiveScenes(ctx, t, blurFactor, activeCam);
+      });
+    }
+
+    // 5. Plane 3 (Near Lens): Raindrops & Sparkles on Frosted Glass
+    if (bg.sparkles && blurFactor > 0.05) {
+      this.withCinemaPlane(ctx, activeCam, 1.7, () => {
+        this.drawSparkleDiamonds(ctx, t, 0.75 * blurFactor, false);
+      });
+    }
+
+    if (bg.raindrops !== false && blurFactor > 0.02) {
+      this.withCinemaPlane(ctx, activeCam, 1.82, () => {
+        this.drawRaindropsOnGlass(ctx, t, blurFactor);
+      });
     }
 
     // 6. Optional Diagonal-Slash light beam transition right at scrollDuration
@@ -532,6 +818,89 @@ export class KineticRenderer {
       this.drawVignette(ctx, 0.36);
     }
 
+    if (cinemaCfg.enabled && cinemaCfg.filmGrain > 0.01 && blurFactor > 0.02) {
+      this.drawFilmGrain(ctx, t, cinemaCfg.filmGrain * blurFactor, false);
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // CINEMA 3D FILM WAVE & ANALOG GRAIN LAYERS
+  // =========================================================================
+  private drawCinemaAnamorphicWaves(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    intensity: number,
+    opacityScale: number
+  ): void {
+    const { width: W, height: H } = this;
+    const scale = this.getScale();
+    const alpha = clamp(0.075 * intensity * opacityScale, 0, 0.22);
+    if (alpha <= 0.004) return;
+
+    ctx.save();
+    for (let waveIdx = 0; waveIdx < 2; waveIdx++) {
+      const baseY = H * (waveIdx === 0 ? 0.34 : 0.68);
+      const amp = (28 + waveIdx * 16) * intensity * scale;
+      const freq = waveIdx === 0 ? 0.0042 : 0.0056;
+      const speed = waveIdx === 0 ? 0.95 : -0.78;
+      const bandH = (84 + waveIdx * 24) * scale;
+
+      ctx.beginPath();
+      const step = Math.max(16, Math.round(W / 32));
+      for (let x = -step; x <= W + step; x += step) {
+        const y =
+          baseY +
+          Math.sin(x * freq + t * speed + waveIdx * 2.1) * amp +
+          Math.cos(x * freq * 1.8 - t * speed * 0.7) * (amp * 0.35);
+        if (x === -step) ctx.moveTo(x, y - bandH / 2);
+        else ctx.lineTo(x, y - bandH / 2);
+      }
+      for (let x = W + step; x >= -step; x -= step) {
+        const y =
+          baseY +
+          Math.sin(x * freq + t * speed + waveIdx * 2.1) * amp +
+          Math.cos(x * freq * 1.8 - t * speed * 0.7) * (amp * 0.35);
+        ctx.lineTo(x, y + bandH / 2);
+      }
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(0, baseY - bandH, 0, baseY + bandH);
+      const rgb = waveIdx === 0 ? '96, 195, 255' : '255, 130, 165';
+      grad.addColorStop(0, `rgba(${rgb}, 0)`);
+      grad.addColorStop(0.5, `rgba(${rgb}, ${alpha.toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${rgb}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawFilmGrain(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    grainAmount: number,
+    isTransparent: boolean
+  ): void {
+    if (this.grainTiles.length === 0 || grainAmount <= 0.005) return;
+    const { width: W, height: H } = this;
+    // Classic 24fps analog cinema grain cadence (100% deterministic per frame t)
+    const grainFrame = Math.floor(t * 24);
+    const tile = this.grainTiles[Math.abs(grainFrame) % this.grainTiles.length];
+    const pattern = ctx.createPattern(tile, 'repeat');
+    if (!pattern) return;
+
+    const shiftRand = createSeededRandom((this.script.meta.background.seed || 2026) + grainFrame * 131);
+    const ox = Math.floor(shiftRand() * 128);
+    const oy = Math.floor(shiftRand() * 128);
+
+    ctx.save();
+    ctx.globalAlpha = clamp(grainAmount * 0.24, 0, 0.35);
+    ctx.globalCompositeOperation = isTransparent ? 'source-atop' : 'overlay';
+    ctx.translate(-ox, -oy);
+    ctx.fillStyle = pattern;
+    ctx.fillRect(ox, oy, W + 128, H + 128);
     ctx.restore();
   }
 
@@ -541,7 +910,8 @@ export class KineticRenderer {
   private drawStarField(
     ctx: CanvasRenderingContext2D,
     t: number,
-    opacityScale: number
+    opacityScale: number,
+    cam: CinemaCameraState
   ): void {
     if (this.stars.length === 0 || opacityScale <= 0.005) return;
     const { width: W, height: H } = this;
@@ -553,8 +923,10 @@ export class KineticRenderer {
       const s = this.stars[i];
       const vy = baseVy * s.speedMult;
       const vx = s.driftX * heightRatio;
-      const x = (((s.x0 * W + vx * t) % W) + W) % W;
-      const y = (((s.y0 * H + vy * t) % H) + H) % H;
+      const pShiftX = cam.active ? cam.swayX * (s.depth - 0.8) * 0.55 * cam.parallaxDepth : 0;
+      const pShiftY = cam.active ? cam.swayY * (s.depth - 0.8) * 0.55 * cam.parallaxDepth : 0;
+      const x = (((s.x0 * W + vx * t + pShiftX) % W) + W) % W;
+      const y = (((s.y0 * H + vy * t + pShiftY) % H) + H) % H;
       const twinkle = 0.62 + 0.38 * Math.sin(t * s.twinkleFreq + s.twinklePhase);
       const alpha = clamp(s.baseAlpha * twinkle * opacityScale, 0, 1);
       const r = s.radius * Math.max(0.75, heightRatio);
@@ -595,7 +967,6 @@ export class KineticRenderer {
     ctx.rotate(rotationRad);
     ctx.globalAlpha = clamp(alpha, 0, 1);
 
-    // Soft bloom halo
     const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, outerR * 1.6);
     halo.addColorStop(0, hexToRgba(glowColor, 0.55));
     halo.addColorStop(0.5, hexToRgba(glowColor, 0.18));
@@ -605,7 +976,6 @@ export class KineticRenderer {
     ctx.arc(0, 0, outerR * 1.6, 0, Math.PI * 2);
     ctx.fill();
 
-    // 4-point concave diamond curve
     const c = outerR * innerRatio;
     ctx.beginPath();
     ctx.moveTo(0, -outerR);
@@ -635,7 +1005,8 @@ export class KineticRenderer {
       const sp = this.sparkles[i];
       const x = (((sp.x0 * W + sp.vx * scale * t) % W) + W) % W;
       const y = (((sp.y0 * H + sp.vy * scale * t) % H) + H) % H;
-      const pulse = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * sp.pulseFreq + sp.pulsePhase), 1.7);
+      const pulse =
+        0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * sp.pulseFreq + sp.pulsePhase), 1.7);
       const size = sp.size * scale * (0.7 + 0.45 * pulse);
       const col = SPARKLE_PALETTE[sp.paletteIdx];
       this.drawFourPointStar(
@@ -651,7 +1022,6 @@ export class KineticRenderer {
       );
     }
 
-    // Signature color-shifting star icon in bottom-left corner
     if (showBottomLeftIcon) {
       const cycle = (t * 0.65) % CORNER_STAR_PALETTE.length;
       const idx0 = Math.floor(cycle);
@@ -664,7 +1034,6 @@ export class KineticRenderer {
       const by = H * 0.832;
       const beatScale = 1 + 0.12 * Math.sin(t * 4.2);
 
-      // Cross-fade two palette stars for seamless hue transition
       this.drawFourPointStar(
         ctx,
         bx,
@@ -687,7 +1056,6 @@ export class KineticRenderer {
         c1.glow,
         frac * 0.95 * opacityScale
       );
-      // Companion mini sparkle
       this.drawFourPointStar(
         ctx,
         bx + 15 * scale,
@@ -712,7 +1080,6 @@ export class KineticRenderer {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
-    // Drifting out-of-focus street/twilight bokeh lights
     for (let i = 0; i < this.bokehOrbs.length; i++) {
       const b = this.bokehOrbs[i];
       const x = (((b.x0 * W + b.vx * scale * t) % W) + W) % W;
@@ -734,10 +1101,8 @@ export class KineticRenderer {
     media: HTMLVideoElement | HTMLImageElement
   ): void {
     const { width: W, height: H } = this;
-    const srcW =
-      media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth;
-    const srcH =
-      media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight;
+    const srcW = media instanceof HTMLVideoElement ? media.videoWidth : media.naturalWidth;
+    const srcH = media instanceof HTMLVideoElement ? media.videoHeight : media.naturalHeight;
     if (!srcW || !srcH) return;
 
     const scale = Math.max(W / srcW, H / srcH);
@@ -758,7 +1123,6 @@ export class KineticRenderer {
     const breathe2 = 0.72 + 0.28 * Math.cos(t * 0.65 + 1.1);
 
     ctx.save();
-    // Top-right warm crimson/amber film light leak
     const g1 = ctx.createRadialGradient(
       W * 0.96,
       H * 0.06,
@@ -773,7 +1137,6 @@ export class KineticRenderer {
     ctx.fillStyle = g1;
     ctx.fillRect(0, 0, W, H);
 
-    // Bottom-left soft rose/amber warm wash
     const g2 = ctx.createRadialGradient(
       W * 0.04,
       H * 0.94,
@@ -806,7 +1169,6 @@ export class KineticRenderer {
     ctx.save();
     ctx.globalAlpha = clamp(weight, 0, 1);
 
-    // Subtle frosted glass interior sheen
     roundedRectPath(ctx, padX, padY, fw, fh, radius);
     const fillGrad = ctx.createLinearGradient(padX, padY, padX + fw, padY + fh);
     fillGrad.addColorStop(0, 'rgba(255, 255, 255, 0.048)');
@@ -815,7 +1177,6 @@ export class KineticRenderer {
     ctx.fillStyle = fillGrad;
     ctx.fill();
 
-    // Soft outer glow + thin specular border
     const borderGrad = ctx.createLinearGradient(padX, padY, padX + fw, padY + fh);
     const shimmer = 0.5 + 0.5 * Math.sin(t * 1.1);
     borderGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
@@ -830,14 +1191,19 @@ export class KineticRenderer {
     roundedRectPath(ctx, padX, padY, fw, fh, radius);
     ctx.stroke();
 
-    // Second pass crisp inner rim without shadow
     ctx.shadowBlur = 0;
     ctx.lineWidth = Math.max(0.8, 0.9 * scale);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-    roundedRectPath(ctx, padX + 1.5 * scale, padY + 1.5 * scale, fw - 3 * scale, fh - 3 * scale, Math.max(2, radius - 1.5 * scale));
+    roundedRectPath(
+      ctx,
+      padX + 1.5 * scale,
+      padY + 1.5 * scale,
+      fw - 3 * scale,
+      fh - 3 * scale,
+      Math.max(2, radius - 1.5 * scale)
+    );
     ctx.stroke();
 
-    // Minimal POV Glass HUD accents (top-center pill & bottom-right tiny waveform bars)
     const pillW = 46 * scale;
     const pillH = 3.2 * scale;
     roundedRectPath(ctx, W / 2 - pillW / 2, padY + 13 * scale, pillW, pillH, pillH / 2);
@@ -867,20 +1233,27 @@ export class KineticRenderer {
 
     ctx.save();
 
-    // 1. Sliding vertical rain streaks on glass
     for (let i = 0; i < this.rainStreaks.length; i++) {
       const st = this.rainStreaks[i];
       const len = st.length * scale;
       const totalSpan = H + len * 2;
-      const headY = (((st.y0 * totalSpan + st.speedY * scale * t) % totalSpan) + totalSpan) % totalSpan - len;
+      const headY =
+        ((((st.y0 * totalSpan + st.speedY * scale * t) % totalSpan) + totalSpan) % totalSpan) -
+        len;
       const baseX = st.x0 * W;
       const wobble = Math.sin(t * st.wobbleFreq + i) * st.wobbleAmp * scale;
       const headX = baseX + wobble;
 
       const grad = ctx.createLinearGradient(headX, headY - len, headX, headY);
       grad.addColorStop(0, 'rgba(220, 235, 255, 0)');
-      grad.addColorStop(0.65, `rgba(215, 235, 255, ${(st.alpha * 0.55 * opacityScale).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(255, 255, 255, ${(st.alpha * 1.25 * opacityScale).toFixed(3)})`);
+      grad.addColorStop(
+        0.65,
+        `rgba(215, 235, 255, ${(st.alpha * 0.55 * opacityScale).toFixed(3)})`
+      );
+      grad.addColorStop(
+        1,
+        `rgba(255, 255, 255, ${(st.alpha * 1.25 * opacityScale).toFixed(3)})`
+      );
 
       ctx.strokeStyle = grad;
       ctx.lineWidth = st.width * scale;
@@ -890,14 +1263,12 @@ export class KineticRenderer {
       ctx.quadraticCurveTo(baseX - wobble * 0.6, headY - len * 0.45, headX, headY);
       ctx.stroke();
 
-      // Tiny bright droplet bead at the tip of the sliding streak
       ctx.fillStyle = `rgba(255, 255, 255, ${(st.alpha * 1.6 * opacityScale).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(headX, headY, st.width * 1.15 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 2. Refractive glass water droplets (3D shaded beads)
     for (let i = 0; i < this.rainBeads.length; i++) {
       const d = this.rainBeads[i];
       const x = d.x0 * W;
@@ -911,13 +1282,11 @@ export class KineticRenderer {
       ctx.translate(x, y);
       ctx.rotate(d.tilt);
 
-      // Subtle outer drop shadow underneath droplet
       ctx.fillStyle = `rgba(0, 6, 16, ${(a * 0.34).toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(0.5 * scale, 1.2 * scale, rx * 1.02, ry * 1.02, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Refractive interior gradient (dark upper lens -> bright lower caustic)
       const dropGrad = ctx.createLinearGradient(0, -ry, 0, ry);
       dropGrad.addColorStop(0, `rgba(12, 20, 34, ${(a * 0.55).toFixed(3)})`);
       dropGrad.addColorStop(0.52, `rgba(160, 195, 230, ${(a * 0.16).toFixed(3)})`);
@@ -927,15 +1296,21 @@ export class KineticRenderer {
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Delicate rim stroke
       ctx.strokeStyle = `rgba(255, 255, 255, ${(a * 0.32).toFixed(3)})`;
       ctx.lineWidth = Math.max(0.6, 0.75 * scale);
       ctx.stroke();
 
-      // Crisp specular highlight dot at top-left
-      ctx.fillStyle = `rgba(255, 255, 255, ${(Math.min(1, a * 1.25)).toFixed(3)})`;
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(1, a * 1.25).toFixed(3)})`;
       ctx.beginPath();
-      ctx.ellipse(-rx * 0.32, -ry * 0.36, Math.max(0.7, rx * 0.26), Math.max(0.6, ry * 0.2), -0.35, 0, Math.PI * 2);
+      ctx.ellipse(
+        -rx * 0.32,
+        -ry * 0.36,
+        Math.max(0.7, rx * 0.26),
+        Math.max(0.6, ry * 0.2),
+        -0.35,
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
 
       ctx.restore();
@@ -997,7 +1372,6 @@ export class KineticRenderer {
 
     sCtx.save();
 
-    // Dark Spotify background gradient
     const bgGrad = sCtx.createLinearGradient(0, 0, 0, H);
     bgGrad.addColorStop(0, hexToRgba(headerTint, 1));
     bgGrad.addColorStop(0.34, '#161A1E');
@@ -1013,40 +1387,44 @@ export class KineticRenderer {
     const leftX = (W - containerW) / 2;
     const headerH = 104 * scale;
 
-    // Top Playlist Header
     const playlistName =
       this.script.meta.spotify?.playlistTitle || 'Đêm Mưa Thành Phố • Sad Vibes';
 
-    // Mini playlist cover square
     const headerCoverSize = 54 * scale;
     const hcx = leftX;
     const hcy = 26 * scale;
     roundedRectPath(sCtx, hcx, hcy, headerCoverSize, headerCoverSize, 8 * scale);
-    const hcGrad = sCtx.createLinearGradient(hcx, hcy, hcx + headerCoverSize, hcy + headerCoverSize);
+    const hcGrad = sCtx.createLinearGradient(
+      hcx,
+      hcy,
+      hcx + headerCoverSize,
+      hcy + headerCoverSize
+    );
     hcGrad.addColorStop(0, headerTint);
     hcGrad.addColorStop(1, '#191414');
     sCtx.fillStyle = hcGrad;
     sCtx.fill();
 
-    // Music note emblem inside cover
     sCtx.fillStyle = 'rgba(255,255,255,0.88)';
     sCtx.font = `700 ${(22 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
     sCtx.textAlign = 'center';
     sCtx.textBaseline = 'middle';
     sCtx.fillText('♪', hcx + headerCoverSize / 2, hcy + headerCoverSize / 2 + 1 * scale);
 
-    // Playlist Title & Spotify Sublabel
     sCtx.textAlign = 'left';
     sCtx.textBaseline = 'alphabetic';
     sCtx.fillStyle = 'rgba(255, 255, 255, 0.62)';
     sCtx.font = `600 ${(10.5 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
-    sCtx.fillText('SPOTIFY PLAYLIST • VIETNAMESE CHILL', hcx + headerCoverSize + 14 * scale, hcy + 18 * scale);
+    sCtx.fillText(
+      'SPOTIFY PLAYLIST • VIETNAMESE CHILL',
+      hcx + headerCoverSize + 14 * scale,
+      hcy + 18 * scale
+    );
 
     sCtx.fillStyle = '#FFFFFF';
     sCtx.font = `800 ${(19.5 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
     sCtx.fillText(playlistName, hcx + headerCoverSize + 14 * scale, hcy + 42 * scale);
 
-    // Green Spotify Play FAB on right of header
     const fabR = 20 * scale;
     const fabX = leftX + containerW - fabR;
     const fabY = hcy + headerCoverSize / 2;
@@ -1055,7 +1433,6 @@ export class KineticRenderer {
     sCtx.arc(fabX, fabY, fabR, 0, Math.PI * 2);
     sCtx.fill();
 
-    // Play triangle inside FAB
     sCtx.fillStyle = '#000000';
     sCtx.beginPath();
     sCtx.moveTo(fabX - 4.5 * scale, fabY - 6.5 * scale);
@@ -1064,11 +1441,9 @@ export class KineticRenderer {
     sCtx.closePath();
     sCtx.fill();
 
-    // Subtle divider line
     sCtx.fillStyle = 'rgba(255, 255, 255, 0.08)';
     sCtx.fillRect(leftX, headerH - 6 * scale, containerW, 1);
 
-    // Track list fast-scroll kinematics
     const rowH = 58 * scale;
     const listTop = headerH + 4 * scale;
     const listVisibleH = H - listTop;
@@ -1076,7 +1451,6 @@ export class KineticRenderer {
     const easedScroll = easeOutQuart(scrollPhase);
     const selectWeight = smoothstep(scrollDur * 0.68, scrollDur * 0.92, t);
 
-    // Virtual loop of 2 cycles + target index so intro scrolls briskly through multiple items before stopping
     const totalScrollRows = playlist.length * 2 + activeIndex;
     const targetViewportY = listTop + Math.min(listVisibleH * 0.34, 128 * scale);
     const currentFocusRow = lerp(0, totalScrollRows, easedScroll);
@@ -1099,7 +1473,6 @@ export class KineticRenderer {
       const isChosenRow = vIdx === totalScrollRows;
       const activeBlend = isChosenRow ? selectWeight : 0;
 
-      // Active row subtle card highlight
       if (activeBlend > 0.01) {
         roundedRectPath(
           sCtx,
@@ -1113,7 +1486,6 @@ export class KineticRenderer {
         sCtx.fill();
       }
 
-      // Cover thumbnail
       const thumbSize = 42 * scale;
       const tx = leftX + 4 * scale;
       const ty = rowY + (rowH - thumbSize) / 2;
@@ -1125,14 +1497,12 @@ export class KineticRenderer {
       sCtx.fillStyle = thumbGrad;
       sCtx.fill();
 
-      // Mini vinyl disc highlight inside thumbnail
       sCtx.strokeStyle = 'rgba(255,255,255,0.22)';
       sCtx.lineWidth = Math.max(0.8, 1 * scale);
       sCtx.beginPath();
       sCtx.arc(tx + thumbSize / 2, ty + thumbSize / 2, thumbSize * 0.26, 0, Math.PI * 2);
       sCtx.stroke();
 
-      // Track Title (turns Spotify Green #1DB954 when selected)
       const textX = tx + thumbSize + 14 * scale;
       sCtx.textAlign = 'left';
       sCtx.textBaseline = 'alphabetic';
@@ -1140,7 +1510,6 @@ export class KineticRenderer {
       sCtx.fillStyle = activeBlend > 0.5 ? '#1DB954' : '#F4F4F5';
       sCtx.fillText(track.title, textX, rowY + 24 * scale);
 
-      // HQ badge + Artist name
       const badgeW = 20 * scale;
       const badgeH = 11 * scale;
       roundedRectPath(sCtx, textX, rowY + 31 * scale, badgeW, badgeH, 2.5 * scale);
@@ -1156,7 +1525,6 @@ export class KineticRenderer {
       sCtx.font = `500 ${(12 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
       sCtx.fillText(track.artist, textX + badgeW + 7 * scale, rowY + 40.5 * scale);
 
-      // Right side: 3-bar green Equalizer if active, else duration + three dots
       const rightEdge = leftX + containerW - 8 * scale;
       if (activeBlend > 0.25) {
         this.drawEqualizerBars(
@@ -1223,20 +1591,17 @@ export class KineticRenderer {
     ctx.save();
     ctx.globalAlpha = clamp(appearWeight, 0, 1);
 
-    // Subtle elevation shadow + glass pill
     ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
     ctx.shadowBlur = 18 * scale;
     roundedRectPath(ctx, bx, by, barW, barH, 11 * scale);
     ctx.fillStyle = blurFactor > 0.3 ? 'rgba(20, 24, 29, 0.88)' : 'rgba(24, 28, 32, 0.96)';
     ctx.fill();
 
-    // Subtle emerald rim glow keeping active track bar sharp & prominent
     ctx.shadowBlur = 0;
     ctx.strokeStyle = `rgba(29, 185, 84, ${(0.28 + 0.16 * blurFactor).toFixed(3)})`;
     ctx.lineWidth = Math.max(1, 1.15 * scale);
     ctx.stroke();
 
-    // Mini cover art
     const covS = 38 * scale;
     const cx = bx + 8 * scale;
     const cy = by + (barH - covS) / 2;
@@ -1247,7 +1612,6 @@ export class KineticRenderer {
     ctx.fillStyle = cg;
     ctx.fill();
 
-    // Active song title & artist
     const tx = cx + covS + 12 * scale;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1259,15 +1623,7 @@ export class KineticRenderer {
     ctx.font = `500 ${(11 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
     ctx.fillText(`${track.artist}  •  Đang phát`, tx, by + 39 * scale);
 
-    // Right side equalizer + pause icon
-    this.drawEqualizerBars(
-      ctx,
-      bx + barW - 56 * scale,
-      by + barH / 2 + 7 * scale,
-      scale,
-      t,
-      1.0
-    );
+    this.drawEqualizerBars(ctx, bx + barW - 56 * scale, by + barH / 2 + 7 * scale, scale, t, 1.0);
 
     const px = bx + barW - 24 * scale;
     const py = by + barH / 2;
@@ -1277,7 +1633,6 @@ export class KineticRenderer {
     roundedRectPath(ctx, px + 1.8 * scale, py - 6.5 * scale, 3.2 * scale, 13 * scale, 1 * scale);
     ctx.fill();
 
-    // Bottom green playback progress bar
     const progress = clamp(t / Math.max(1, this.script.meta.duration), 0, 1);
     const progMargin = 10 * scale;
     const progW = barW - progMargin * 2;
@@ -1304,7 +1659,6 @@ export class KineticRenderer {
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
 
-    // Gently rotating mini 4-point star above title
     this.drawFourPointStar(
       ctx,
       cx,
@@ -1317,7 +1671,6 @@ export class KineticRenderer {
       alpha * 0.92
     );
 
-    // Uppercase SONG TITLE
     const titleUpper = track.title.toLocaleUpperCase('vi-VN');
     ctx.font = `800 ${(16.5 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
     ctx.textBaseline = 'middle';
@@ -1326,7 +1679,6 @@ export class KineticRenderer {
     ctx.fillStyle = '#FFFFFF';
     this.fillTrackedText(ctx, titleUpper, cx, topY, 'center', 3.2 * scale);
 
-    // — ARTIST —
     const artistUpper = `— ${track.artist.toLocaleUpperCase('vi-VN')} —`;
     ctx.font = `600 ${(11.5 * scale).toFixed(1)}px ${UI_SANS_FAMILY}`;
     ctx.shadowBlur = 6 * scale;
@@ -1347,7 +1699,6 @@ export class KineticRenderer {
     ctx.translate(W / 2, H / 2);
     ctx.rotate(-Math.PI / 5.4);
 
-    // Wide luminous cyan/emerald halo beam
     const beamH = 74 * this.getScale() * (0.6 + 0.5 * beamFade);
     const grad = ctx.createLinearGradient(0, sweep - beamH, 0, sweep + beamH);
     grad.addColorStop(0, 'rgba(29, 185, 84, 0)');
@@ -1360,7 +1711,6 @@ export class KineticRenderer {
     ctx.fillRect(-diag, sweep - beamH, diag * 2, beamH * 2);
     ctx.restore();
 
-    // Subtle overall flash peak
     if (beamFade > 0.1) {
       ctx.save();
       ctx.fillStyle = `rgba(235, 255, 250, ${(0.22 * Math.pow(beamFade, 2)).toFixed(3)})`;
@@ -1375,7 +1725,6 @@ export class KineticRenderer {
   private getScenesAtTime(t: number): { scene: OverlayScene; sceneWeight: number }[] {
     const result: { scene: OverlayScene; sceneWeight: number }[] = [];
     for (const scene of this.script.scenes) {
-      // Allow a brief tail for cross-fade / letter-shatter / whip-blur tokens finishing right at scene.end
       const tailPad = 0.45;
       if (t < scene.start - 0.02 || t > scene.end + tailPad) continue;
 
@@ -1391,7 +1740,8 @@ export class KineticRenderer {
   private renderActiveScenes(
     ctx: CanvasRenderingContext2D,
     t: number,
-    globalOpacity: number
+    globalOpacity: number,
+    cam: CinemaCameraState
   ): void {
     if (globalOpacity <= 0.005) return;
     const activeScenes = this.getScenesAtTime(t);
@@ -1400,7 +1750,7 @@ export class KineticRenderer {
       if (combinedAlpha <= 0.005) continue;
 
       for (const token of scene.tokens) {
-        this.renderToken(ctx, scene, token, t, combinedAlpha);
+        this.renderToken(ctx, scene, token, t, combinedAlpha, cam);
       }
     }
   }
@@ -1412,7 +1762,6 @@ export class KineticRenderer {
       if (t >= b.start && t <= b.end) {
         const dur = Math.max(0.01, b.end - b.start);
         const localP = (t - b.start) / dur;
-        // If interval is longer than 0.45s, pulse rhythmically (~6Hz vocal chop); otherwise single smooth dip
         const wave =
           dur > 0.45
             ? Math.abs(Math.sin(localP * dur * Math.PI * 5.5))
@@ -1424,12 +1773,30 @@ export class KineticRenderer {
     return mult;
   }
 
+  private resolveWordByWord(token: OverlayToken): WordByWordConfig | null {
+    if (token.wordByWord) {
+      return token.wordByWord.enabled ? token.wordByWord : null;
+    }
+    if (token.wordStagger) {
+      return {
+        enabled: true,
+        mode: 'even',
+        wordDuration: 0.22,
+        effect: 'pop-scale',
+        layout: 'inline-center',
+        blurPx: 3,
+      };
+    }
+    return null;
+  }
+
   private renderToken(
     ctx: CanvasRenderingContext2D,
     scene: OverlayScene,
     token: OverlayToken,
     t: number,
-    sceneOpacity: number
+    sceneOpacity: number,
+    cam: CinemaCameraState
   ): void {
     const animOut = token.animOut ?? 'fade';
     const inDur = Math.max(0.04, token.animInDuration ?? 0.28);
@@ -1466,13 +1833,19 @@ export class KineticRenderer {
     const outProgress = isExiting ? clamp((t - (token.end - outDur)) / outDur, 0, 1) : 0;
     const blinkMult = this.computeBlinkMultiplier(token, t);
 
-    // Special Exit 1: LETTER-SHATTER (splits characters & flings them outward rotating)
+    // Subtle organic 3D floating wave for each token when cinema3d is active
+    const tokenPhase = (hashString(token.id) % 628) / 100;
+    const waveFloatY = cam.active
+      ? Math.sin(t * 1.35 + tokenPhase) * 3.2 * cam.intensity * scale
+      : 0;
+
+    // Special Exit 1: LETTER-SHATTER
     if (isExiting && animOut === 'letter-shatter') {
       this.renderLetterShatter(
         ctx,
         token,
         posX,
-        posY,
+        posY + waveFloatY,
         align,
         fontSpec,
         fontSizePx,
@@ -1487,13 +1860,13 @@ export class KineticRenderer {
       return;
     }
 
-    // Special Exit 2: WHIP-BLUR (ultra-fast directional motion streak transition)
+    // Special Exit 2: WHIP-BLUR
     if (isExiting && animOut === 'whip-blur') {
       this.renderWhipBlurExit(
         ctx,
         token,
         posX,
-        posY,
+        posY + waveFloatY,
         align,
         fontSpec,
         fontSizePx,
@@ -1508,19 +1881,43 @@ export class KineticRenderer {
       return;
     }
 
-    // Compute standard exit alpha & offset
+    // Standard exit alpha & scale
     let exitAlpha = 1;
     let exitScale = 1;
-    if (isExiting) {
-      if (animOut === 'fade' || animOut === 'cross-fade') {
-        exitAlpha = 1 - easeInCubic(outProgress);
-        if (animOut === 'cross-fade') {
-          exitScale = 1 + 0.03 * outProgress;
-        }
+    if (isExiting && (animOut === 'fade' || animOut === 'cross-fade')) {
+      exitAlpha = 1 - easeInCubic(outProgress);
+      if (animOut === 'cross-fade') {
+        exitScale = 1 + 0.03 * outProgress;
       }
     }
 
-    // Compute entry transform (pop, fade, scale-pop, slide-up, wipe-ltr, glitch-wave, rgb-split)
+    // Word-by-word Zero-Layout-Jump Reveal Engine
+    const wbw = this.resolveWordByWord(token);
+    if (wbw) {
+      this.renderWordByWordToken(
+        ctx,
+        token,
+        wbw,
+        t,
+        posX,
+        posY + waveFloatY,
+        align,
+        fontSpec,
+        fontSizePx,
+        scaleX,
+        exitScale,
+        letterSpacing,
+        color,
+        glowColor,
+        glowBlur,
+        outDur,
+        sceneOpacity * exitAlpha * blinkMult,
+        cam
+      );
+      return;
+    }
+
+    // Compute whole-token entry transform
     let entryAlpha = 1;
     let entryScale = 1;
     let offsetY = 0;
@@ -1558,13 +1955,12 @@ export class KineticRenderer {
 
     const totalScale = entryScale * exitScale;
 
-    // Special Entry A: WIPE-LTR with soft feathered gradient edge
     if (token.animIn === 'wipe-ltr' && inProgress < 0.999) {
       this.renderSoftWipeLtr(
         ctx,
         token,
         posX,
-        posY + offsetY,
+        posY + offsetY + waveFloatY,
         align,
         fontSpec,
         fontSizePx,
@@ -1580,14 +1976,13 @@ export class KineticRenderer {
       return;
     }
 
-    // Special Entry B: GLITCH-WAVE horizontal wave slices + chromatic fringe
     if (token.animIn === 'glitch-wave' && inProgress < 0.999) {
       this.renderGlitchWave(
         ctx,
         token,
         t,
         posX,
-        posY + offsetY,
+        posY + offsetY + waveFloatY,
         align,
         fontSpec,
         fontSizePx,
@@ -1603,29 +1998,6 @@ export class KineticRenderer {
       return;
     }
 
-    // Word-by-word rhythmic reveal (ideal for Spotify 2-line chorus & beat-synced phrases)
-    if (token.wordStagger) {
-      this.renderWordStaggerToken(
-        ctx,
-        token,
-        t,
-        posX,
-        posY + offsetY,
-        align,
-        fontSpec,
-        fontSizePx,
-        scaleX,
-        exitScale,
-        letterSpacing,
-        color,
-        glowColor,
-        glowBlur,
-        sceneOpacity * exitAlpha * blinkMult
-      );
-      return;
-    }
-
-    // Motion-blur ghost trail on kinetic entry
     if (token.motionBlur && inProgress < 0.95) {
       const trailStrength = 1 - easeOutQuart(inProgress);
       for (let tap = 3; tap >= 1; tap--) {
@@ -1635,7 +2007,7 @@ export class KineticRenderer {
           token,
           t,
           posX - (token.animIn === 'slide-up' ? 0 : tapOffset),
-          posY + offsetY + (token.animIn === 'slide-up' ? tapOffset : 0),
+          posY + offsetY + waveFloatY + (token.animIn === 'slide-up' ? tapOffset : 0),
           align,
           fontSpec,
           fontSizePx,
@@ -1646,7 +2018,8 @@ export class KineticRenderer {
           glowColor,
           glowBlur * 0.6,
           totalAlpha * (0.18 / tap),
-          0
+          0,
+          cam
         );
       }
     }
@@ -1655,14 +2028,16 @@ export class KineticRenderer {
       token.animIn === 'rgb-split'
         ? ((1 - easeOutQuart(inProgress)) * 22 + (token.motionBlur ? Math.sin(t * 26) * 2.2 : 0)) *
           scale
-        : 0;
+        : cam.active
+          ? cam.chromaticPx
+          : 0;
 
     this.drawCompleteTokenUnit(
       ctx,
       token,
       t,
       posX,
-      posY + offsetY,
+      posY + offsetY + waveFloatY,
       align,
       fontSpec,
       fontSizePx,
@@ -1673,13 +2048,308 @@ export class KineticRenderer {
       glowColor,
       glowBlur,
       totalAlpha,
-      rgbSplitPx
+      rgbSplitPx,
+      cam
     );
+  }
+
+  // =========================================================================
+  // WORD-BY-WORD REVEAL ENGINE (Zero Layout Jump: inline-center & stack-vertical)
+  // =========================================================================
+  private renderWordByWordToken(
+    ctx: CanvasRenderingContext2D,
+    token: OverlayToken,
+    wbw: WordByWordConfig,
+    t: number,
+    posX: number,
+    posY: number,
+    align: TextAlignMode,
+    fontSpec: string,
+    fontSizePx: number,
+    scaleX: number,
+    exitScale: number,
+    letterSpacing: number,
+    color: string,
+    glowColor: string,
+    glowBlur: number,
+    outDur: number,
+    baseAlpha: number,
+    cam: CinemaCameraState
+  ): void {
+    const words = token.text.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0 || baseAlpha <= 0.005) return;
+
+    const scale = this.getScale();
+    const layout = wbw.layout ?? 'inline-center';
+    const effect = wbw.effect ?? 'blur-fade';
+    const wordDur = Math.max(0.04, wbw.wordDuration ?? 0.18);
+    const maxBlurPx = Math.max(0, wbw.blurPx ?? 6) * scale;
+
+    // 1. Optional Dual-Layer cursive script underneath word-by-word serif text
+    if (token.dualLayer) {
+      const dl = token.dualLayer;
+      const dlIn = smoothstep(token.start, token.start + 0.35, t);
+      ctx.save();
+      ctx.translate(posX, posY + (dl.bgOffsetY ?? 2) * scale);
+      ctx.scale(exitScale, exitScale);
+      ctx.rotate(-0.032);
+      ctx.font = `400 ${(dl.bgFontSize * scale).toFixed(2)}px ${DUAL_LAYER_SCRIPT_FAMILY}`;
+      ctx.textBaseline = 'middle';
+      this.drawMultiLayerGlowText(
+        ctx,
+        dl.bgText,
+        0,
+        0,
+        align,
+        0.5 * scale,
+        hexToRgba(dl.bgColor, 0.94),
+        dl.bgColor,
+        24 * scale,
+        baseAlpha * dlIn * 0.92
+      );
+      ctx.restore();
+    }
+
+    // 2. Resolve exact start timestamp for each word (supports mode: 'even' and 'custom')
+    const wordStarts: number[] = new Array(words.length);
+    const hasCustomTimings =
+      wbw.mode === 'custom' && Array.isArray(wbw.timings) && wbw.timings.length > 0;
+
+    if (hasCustomTimings && wbw.timings) {
+      const firstT = wbw.timings[0];
+      // Support both absolute timestamps (>= token.start) and relative offsets (starting near 0)
+      const isRelative = firstT < token.start - 0.05;
+      for (let i = 0; i < words.length; i++) {
+        const rawT =
+          i < wbw.timings.length
+            ? wbw.timings[i]
+            : wbw.timings[wbw.timings.length - 1] + (i - wbw.timings.length + 1) * 0.22;
+        wordStarts[i] = isRelative ? token.start + rawT : rawT;
+      }
+    } else {
+      const usableWindow = Math.max(0.12, token.end - token.start - outDur - wordDur);
+      const staggerSpan =
+        token.animInDuration && token.animInDuration >= 0.35
+          ? Math.min(token.animInDuration, usableWindow)
+          : Math.min(usableWindow * 0.72, Math.max(0.24, words.length * 0.19));
+
+      for (let i = 0; i < words.length; i++) {
+        wordStarts[i] =
+          words.length > 1 ? token.start + (i / (words.length - 1)) * staggerSpan : token.start;
+      }
+    }
+
+    // 3. Pre-measure ALL words to lock permanent layout coordinates (ZERO layout jump)
+    ctx.save();
+    ctx.font = fontSpec;
+    ctx.textBaseline = 'middle';
+
+    const wordWidths = words.map((w) => this.measureTrackedText(ctx, w, letterSpacing));
+    const spaceW = ctx.measureText(' ').width + letterSpacing;
+    const totalInlineW =
+      wordWidths.reduce((acc, w) => acc + w, 0) + Math.max(0, words.length - 1) * spaceW;
+
+    // Auto-fit long inline sentences cleanly inside viewport width (prevents clipping on 9:16 portrait)
+    const fitScale =
+      layout === 'inline-center'
+        ? Math.min(1, (this.width * 0.9) / Math.max(1, totalInlineW * scaleX))
+        : 1;
+
+    const anchorCoords: Array<{ x: number; y: number }> = [];
+    if (layout === 'stack-vertical') {
+      const lineH = fontSizePx * 1.18;
+      const totalH = (words.length - 1) * lineH;
+      for (let i = 0; i < words.length; i++) {
+        anchorCoords.push({
+          x: 0,
+          y: -totalH / 2 + i * lineH,
+        });
+      }
+    } else {
+      let cursorX =
+        align === 'center' ? -totalInlineW / 2 : align === 'right' ? -totalInlineW : 0;
+      for (let i = 0; i < words.length; i++) {
+        anchorCoords.push({
+          x: cursorX + wordWidths[i] / 2,
+          y: 0,
+        });
+        cursorX += wordWidths[i] + spaceW;
+      }
+    }
+
+    // 4. Draw each revealed word at its fixed permanent anchor
+    ctx.translate(posX, posY);
+    ctx.scale(scaleX * exitScale * fitScale, exitScale * fitScale);
+
+    const tokenSeedPhase = (hashString(token.id) % 628) / 100;
+
+    for (let i = 0; i < words.length; i++) {
+      const localT = t - wordStarts[i];
+      if (localT < 0) continue;
+
+      const wp = clamp(localT / wordDur, 0, 1);
+      const anchor = anchorCoords[i];
+
+      let wAlpha = baseAlpha;
+      let wScale = 1;
+      let wOffsetY = 0;
+      let wBlur = 0;
+      let glowMult = 1;
+
+      switch (effect) {
+        case 'blur-fade': {
+          wAlpha = baseAlpha * easeOutCubic(wp);
+          wScale = lerp(1.06, 1.0, easeOutCubic(wp));
+          wBlur = maxBlurPx * (1 - easeOutQuart(wp));
+          glowMult = 1 + 0.35 * (1 - wp);
+          break;
+        }
+        case 'pop-scale': {
+          wAlpha = baseAlpha * smoothstep(0, 0.38, wp);
+          wScale = lerp(0.58, 1.0, easeOutBack(wp, 2.2));
+          wBlur = maxBlurPx * 0.45 * (1 - easeOutCubic(wp));
+          glowMult = 1 + 0.5 * (1 - easeOutCubic(wp));
+          break;
+        }
+        case 'slide-up': {
+          wAlpha = baseAlpha * easeOutCubic(wp);
+          wOffsetY = (1 - easeOutQuart(wp)) * 18 * scale;
+          wBlur = maxBlurPx * 0.7 * (1 - easeOutCubic(wp));
+          break;
+        }
+        case 'glow-surge': {
+          const surge = Math.sin(wp * Math.PI);
+          wAlpha = baseAlpha * easeOutCubic(wp);
+          wScale = 1 + 0.095 * surge;
+          wBlur = maxBlurPx * 0.85 * (1 - easeOutQuart(wp));
+          glowMult = 1 + 1.65 * surge;
+          break;
+        }
+      }
+
+      // Gentle traveling 3D ocean-breath wave across words when cinema3d is enabled
+      const wordWaveY = cam.active
+        ? Math.sin(t * 1.55 + tokenSeedPhase + i * 0.55) * 2.6 * cam.intensity * scale
+        : 0;
+      const wordWaveRot = cam.active
+        ? Math.cos(t * 1.18 + tokenSeedPhase + i * 0.48) * 0.012 * cam.intensity
+        : 0;
+
+      ctx.save();
+      ctx.translate(anchor.x, anchor.y + wOffsetY + wordWaveY);
+      if (Math.abs(wordWaveRot) > 0.0005) {
+        ctx.rotate(wordWaveRot);
+      }
+      ctx.scale(wScale, wScale);
+      ctx.font = fontSpec;
+      ctx.textBaseline = 'middle';
+
+      if (wBlur > 0.28) {
+        ctx.filter = `blur(${wBlur.toFixed(2)}px)`;
+      }
+
+      // Dynamic 3D depth separation drop shadow opposite camera sway
+      if (cam.active && cam.parallaxDepth > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = clamp(wAlpha * 0.42, 0, 0.55);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+        this.fillTrackedText(
+          ctx,
+          words[i],
+          -cam.swayX * 0.16 * cam.parallaxDepth,
+          -cam.swayY * 0.16 * cam.parallaxDepth + 2 * scale,
+          layout === 'stack-vertical' ? align : 'center',
+          letterSpacing
+        );
+        ctx.restore();
+      }
+
+      // Subtle anamorphic optical RGB edge shimmer
+      if (cam.active && cam.chromaticPx > 0.45 && wp > 0.35) {
+        const cShift = cam.chromaticPx / Math.max(0.3, scaleX * fitScale);
+        ctx.save();
+        ctx.globalAlpha = clamp(wAlpha * 0.32, 0, 0.45);
+        ctx.fillStyle = '#FF2A6D';
+        this.fillTrackedText(
+          ctx,
+          words[i],
+          -cShift,
+          0,
+          layout === 'stack-vertical' ? align : 'center',
+          letterSpacing
+        );
+        ctx.fillStyle = '#05D9E8';
+        this.fillTrackedText(
+          ctx,
+          words[i],
+          cShift,
+          0,
+          layout === 'stack-vertical' ? align : 'center',
+          letterSpacing
+        );
+        ctx.restore();
+      }
+
+      if (token.dualLayer) {
+        ctx.save();
+        ctx.globalAlpha = clamp(wAlpha * 0.78, 0, 1);
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.92)';
+        ctx.shadowBlur = 8 * scale;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        this.fillTrackedText(
+          ctx,
+          words[i],
+          0,
+          1.2 * scale,
+          layout === 'stack-vertical' ? align : 'center',
+          letterSpacing
+        );
+        ctx.restore();
+      }
+
+      this.drawMultiLayerGlowText(
+        ctx,
+        words[i],
+        0,
+        0,
+        layout === 'stack-vertical' ? align : 'center',
+        letterSpacing,
+        color,
+        glowColor,
+        glowBlur * glowMult,
+        wAlpha
+      );
+      ctx.restore();
+    }
+
+    if (token.subText) {
+      const subY =
+        layout === 'stack-vertical'
+          ? ((words.length - 1) * fontSizePx * 1.18) / 2 + fontSizePx * 0.9
+          : fontSizePx * 0.78 + 6 * scale;
+      const subSize = Math.max(10 * scale, fontSizePx * 0.44);
+      const subAlpha = baseAlpha * smoothstep(token.start, token.start + 0.35, t) * 0.85;
+      ctx.font = buildCanvasFont(token.fontRole, subSize, 600, token.italic);
+      this.drawMultiLayerGlowText(
+        ctx,
+        token.subText,
+        0,
+        subY,
+        align,
+        1.4 * scale,
+        hexToRgba(color, 0.85),
+        glowColor,
+        glowBlur * 0.6,
+        subAlpha
+      );
+    }
+
+    ctx.restore();
   }
 
   /**
    * Draws dualLayer under-script (if configured), RGB-split ghosts (if active),
-   * main multi-layer glowing text, and optional subText annotation.
+   * dynamic 3D depth shadow, main multi-layer glowing text, and optional subText annotation.
    */
   private drawCompleteTokenUnit(
     ctx: CanvasRenderingContext2D,
@@ -1697,7 +2367,8 @@ export class KineticRenderer {
     glowColor: string,
     glowBlur: number,
     alpha: number,
-    rgbSplitPx: number
+    rgbSplitPx: number,
+    cam?: CinemaCameraState
   ): void {
     if (alpha <= 0.005) return;
     const scale = this.getScale();
@@ -1732,30 +2403,60 @@ export class KineticRenderer {
       ctx.restore();
     }
 
-    // Apply horizontal condense/stretch scaleX for main typography
     ctx.save();
     ctx.scale(scaleX, 1);
     ctx.font = fontSpec;
     ctx.textBaseline = 'middle';
 
-    // 2. Optional RGB-Split chromatic channels
-    if (Math.abs(rgbSplitPx) > 0.35) {
+    // Dynamic 3D parallax drop shadow when cinema3d is active
+    if (cam?.active && cam.parallaxDepth > 0.05) {
       const invScaleX = 1 / Math.max(0.2, scaleX);
       ctx.save();
-      ctx.globalAlpha = alpha * 0.78;
-      ctx.shadowColor = '#FF1E56';
-      ctx.shadowBlur = 10 * scale;
-      ctx.fillStyle = '#FF1E56';
-      this.fillTrackedText(ctx, token.text, -rgbSplitPx * invScaleX, -1.2 * scale, align, letterSpacing);
-
-      ctx.shadowColor = '#00F5D4';
-      ctx.shadowBlur = 10 * scale;
-      ctx.fillStyle = '#00F5D4';
-      this.fillTrackedText(ctx, token.text, rgbSplitPx * invScaleX, 1.2 * scale, align, letterSpacing);
+      ctx.globalAlpha = clamp(alpha * 0.4, 0, 0.55);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      this.fillTrackedText(
+        ctx,
+        token.text,
+        -cam.swayX * 0.16 * cam.parallaxDepth * invScaleX,
+        -cam.swayY * 0.16 * cam.parallaxDepth + 2 * scale,
+        align,
+        letterSpacing
+      );
       ctx.restore();
     }
 
-    // Subtle dark readability cushion when dualLayer is underneath
+    // 2. Optional RGB-Split / Anamorphic optical chromatic channels
+    if (Math.abs(rgbSplitPx) > 0.4) {
+      const invScaleX = 1 / Math.max(0.2, scaleX);
+      const isStrongGlitch = token.animIn === 'rgb-split' || Math.abs(rgbSplitPx) > 3.5 * scale;
+      ctx.save();
+      ctx.globalAlpha = alpha * (isStrongGlitch ? 0.78 : 0.34);
+      ctx.shadowColor = '#FF1E56';
+      ctx.shadowBlur = (isStrongGlitch ? 10 : 4) * scale;
+      ctx.fillStyle = '#FF1E56';
+      this.fillTrackedText(
+        ctx,
+        token.text,
+        -rgbSplitPx * invScaleX,
+        isStrongGlitch ? -1.2 * scale : 0,
+        align,
+        letterSpacing
+      );
+
+      ctx.shadowColor = '#00F5D4';
+      ctx.shadowBlur = (isStrongGlitch ? 10 : 4) * scale;
+      ctx.fillStyle = '#00F5D4';
+      this.fillTrackedText(
+        ctx,
+        token.text,
+        rgbSplitPx * invScaleX,
+        isStrongGlitch ? 1.2 * scale : 0,
+        align,
+        letterSpacing
+      );
+      ctx.restore();
+    }
+
     if (token.dualLayer) {
       ctx.save();
       ctx.globalAlpha = alpha * 0.78;
@@ -1781,7 +2482,7 @@ export class KineticRenderer {
     );
     ctx.restore();
 
-    // 4. Optional subText annotation e.g. "(x2)", "[ echo ]", "<< >>"
+    // 4. Optional subText annotation
     if (token.subText) {
       const subSize = Math.max(10 * scale, fontSizePx * 0.44);
       const subRole: FontRole = token.fontRole === 'script' ? 'serif' : token.fontRole;
@@ -1821,7 +2522,6 @@ export class KineticRenderer {
     if (!text || alpha <= 0.004) return;
 
     if (glowBlur > 0.5) {
-      // Pass 1: Wide outer atmospheric bloom
       ctx.save();
       ctx.globalAlpha = clamp(alpha * 0.42, 0, 1);
       ctx.shadowColor = glowColor;
@@ -1830,7 +2530,6 @@ export class KineticRenderer {
       this.fillTrackedText(ctx, text, x, y, align, letterSpacing);
       ctx.restore();
 
-      // Pass 2: Mid core neon/soft glow
       ctx.save();
       ctx.globalAlpha = clamp(alpha * 0.72, 0, 1);
       ctx.shadowColor = glowColor;
@@ -1840,7 +2539,6 @@ export class KineticRenderer {
       ctx.restore();
     }
 
-    // Pass 3: Tight rim + razor-sharp glyph fill
     ctx.save();
     ctx.globalAlpha = clamp(alpha, 0, 1);
     ctx.shadowColor = glowColor;
@@ -1873,7 +2571,6 @@ export class KineticRenderer {
     fxCtx.save();
     fxCtx.clearRect(0, 0, W, H);
 
-    // Measure approximate horizontal span of the token so wipe sweeps cleanly across actual text width
     fxCtx.font = fontSpec;
     const rawW = this.measureTrackedText(fxCtx, token.text, letterSpacing) * scaleX * uniformScale;
     const pad = Math.max(36 * scale, glowBlur * 2.4);
@@ -1904,7 +2601,6 @@ export class KineticRenderer {
       0
     );
 
-    // Apply soft feathered linear-gradient alpha mask via destination-in
     const feather = Math.max(24 * scale, (rightEdge - leftEdge) * 0.18);
     const sweepX = lerp(leftEdge - feather, rightEdge + feather, easeOutCubic(inProgress));
     const maskGrad = fxCtx.createLinearGradient(sweepX - feather, 0, sweepX + feather, 0);
@@ -1987,99 +2683,6 @@ export class KineticRenderer {
     mainCtx.restore();
   }
 
-  private renderWordStaggerToken(
-    ctx: CanvasRenderingContext2D,
-    token: OverlayToken,
-    t: number,
-    posX: number,
-    posY: number,
-    align: TextAlignMode,
-    fontSpec: string,
-    fontSizePx: number,
-    scaleX: number,
-    exitScale: number,
-    letterSpacing: number,
-    color: string,
-    glowColor: string,
-    glowBlur: number,
-    baseAlpha: number
-  ): void {
-    const words = token.text.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0 || baseAlpha <= 0.005) return;
-
-    ctx.save();
-    ctx.translate(posX, posY);
-    ctx.scale(scaleX * exitScale, exitScale);
-    ctx.font = fontSpec;
-    ctx.textBaseline = 'middle';
-
-    const spaceW = ctx.measureText(' ').width + letterSpacing;
-    const wordWidths = words.map((w) => this.measureTrackedText(ctx, w, letterSpacing));
-    const totalLineW =
-      wordWidths.reduce((acc, w) => acc + w, 0) + Math.max(0, words.length - 1) * spaceW;
-
-    let cursorX =
-      align === 'center' ? -totalLineW / 2 : align === 'right' ? -totalLineW : 0;
-
-    const staggerSpan =
-      token.animInDuration ?? Math.min(1.15, Math.max(0.32, (token.end - token.start) * 0.52));
-    const wordPopDur = 0.24;
-
-    for (let i = 0; i < words.length; i++) {
-      const wText = words[i];
-      const wWidth = wordWidths[i];
-      const wordCenterX = cursorX + wWidth / 2;
-
-      const wordDelay = words.length > 1 ? (i / words.length) * staggerSpan : 0;
-      const localT = t - (token.start + wordDelay);
-      if (localT >= 0) {
-        const wp = clamp(localT / wordPopDur, 0, 1);
-        const wAlpha = baseAlpha * smoothstep(0, 0.42, wp);
-        const wScale = lerp(0.74, 1.0, easeOutBack(wp, 1.9));
-        const flashBoost = 1 + (1 - easeOutCubic(wp)) * 0.55;
-
-        ctx.save();
-        ctx.translate(wordCenterX, 0);
-        ctx.scale(wScale, wScale);
-        this.drawMultiLayerGlowText(
-          ctx,
-          wText,
-          0,
-          0,
-          'center',
-          letterSpacing,
-          color,
-          glowColor,
-          glowBlur * flashBoost,
-          wAlpha
-        );
-        ctx.restore();
-      }
-
-      cursorX += wWidth + spaceW;
-    }
-
-    if (token.subText) {
-      const scale = this.getScale();
-      const subSize = Math.max(10 * scale, fontSizePx * 0.44);
-      ctx.font = buildCanvasFont(token.fontRole, subSize, 600, token.italic);
-      this.drawMultiLayerGlowText(
-        ctx,
-        token.subText,
-        0,
-        fontSizePx * 0.78 + 6 * scale,
-        align,
-        1.4 * scale,
-        hexToRgba(color, 0.85),
-        glowColor,
-        glowBlur * 0.6,
-        baseAlpha * 0.85
-      );
-    }
-
-    ctx.restore();
-  }
-
   private renderLetterShatter(
     ctx: CanvasRenderingContext2D,
     token: OverlayToken,
@@ -2100,7 +2703,6 @@ export class KineticRenderer {
     const p = clamp(outProgress, 0, 1);
     if (p >= 0.999 || baseAlpha <= 0.005) return;
 
-    // Fade & gently expand dualLayer background script if present
     if (token.dualLayer) {
       const dl = token.dualLayer;
       const bgAlpha = baseAlpha * Math.pow(1 - p, 2.0) * 0.9;
@@ -2141,11 +2743,7 @@ export class KineticRenderer {
       charWidths.reduce((a, b) => a + b, 0) + Math.max(0, graphemes.length - 1) * effSpacing;
 
     let cursorX =
-      align === 'center'
-        ? posX - totalW / 2
-        : align === 'right'
-          ? posX - totalW
-          : posX;
+      align === 'center' ? posX - totalW / 2 : align === 'right' ? posX - totalW : posX;
 
     const tokenSeed = (this.script.meta.background.seed ^ hashString(token.id)) >>> 0;
     const easedP = easeOutCubic(p);
@@ -2192,7 +2790,6 @@ export class KineticRenderer {
       );
       ctx.restore();
 
-      // Micro sparkle shard on every 3rd shattered letter
       if (i % 3 === 0 && charAlpha > 0.08) {
         this.drawFourPointStar(
           ctx,

@@ -16,6 +16,12 @@
       "glassFrame": true,
       "raindrops": false,
       "vignette": true,
+      "cinema3d": {
+        "enabled": true,
+        "intensity": 0.85,
+        "parallaxDepth": 0.9,
+        "filmGrain": 0.24
+      },
       "seed": 202602
     }
   },
@@ -64,6 +70,14 @@
           "glowColor": "#FF1E56",
           "glowBlur": 22,
           "motionBlur": true,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.16,
+            "effect": "pop-scale",
+            "layout": "inline-center",
+            "blurPx": 4
+          },
           "animIn": "rgb-split",
           "animInDuration": 0.3,
           "animOut": "whip-blur",
@@ -196,6 +210,14 @@
           "color": "#FFFFFF",
           "glowColor": "#FFE4D6",
           "glowBlur": 14,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.2,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6
+          },
           "animIn": "wipe-ltr",
           "animInDuration": 0.7,
           "animOut": "letter-shatter",
@@ -232,6 +254,14 @@
           "color": "#FFFFFF",
           "glowColor": "#CCFBF1",
           "glowBlur": 14,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.2,
+            "effect": "slide-up",
+            "layout": "inline-center",
+            "blurPx": 5
+          },
           "animIn": "slide-up",
           "animInDuration": 0.55,
           "animOut": "letter-shatter",
@@ -268,6 +298,14 @@
           "color": "#FFFFFF",
           "glowColor": "#FFD6E7",
           "glowBlur": 16,
+          "wordByWord": {
+            "enabled": true,
+            "mode": "even",
+            "wordDuration": 0.22,
+            "effect": "glow-surge",
+            "layout": "inline-center",
+            "blurPx": 6
+          },
           "animIn": "fade",
           "animInDuration": 0.55,
           "animOut": "letter-shatter",

@@ -38,6 +38,34 @@ export type SceneTransitionIn =
 
 export type TextAlignMode = 'left' | 'center' | 'right';
 
+export type WordRevealMode = 'even' | 'custom';
+
+export type WordRevealEffect = 'blur-fade' | 'pop-scale' | 'slide-up' | 'glow-surge';
+
+export type WordRevealLayout = 'inline-center' | 'stack-vertical';
+
+export interface WordByWordConfig {
+  enabled: boolean;
+  mode?: WordRevealMode;
+  timings?: number[];
+  wordDuration?: number;
+  effect?: WordRevealEffect;
+  layout?: WordRevealLayout;
+  blurPx?: number;
+}
+
+export interface Cinema3DConfig {
+  enabled: boolean;
+  /** 3D camera sway & organic film wave intensity (0 .. 1.5, default 0.75) */
+  intensity?: number;
+  /** Multi-plane depth separation parallax (0 .. 1.5, default 0.7) */
+  parallaxDepth?: number;
+  /** Deterministic 35mm film grain amount (0 .. 1.0, default 0.2) */
+  filmGrain?: number;
+  /** Subtle anamorphic RGB lens edge shimmer (0 .. 1.5) */
+  chromaticAberration?: number;
+}
+
 export interface BackgroundConfig {
   type: BackgroundType;
   starCount: number;
@@ -48,6 +76,7 @@ export interface BackgroundConfig {
   glassFrame?: boolean;
   raindrops?: boolean;
   vignette?: boolean;
+  cinema3d?: Cinema3DConfig;
   seed: number;
 }
 
@@ -75,6 +104,7 @@ export interface OverlayMeta {
   fps: number;
   duration: number;
   background: BackgroundConfig;
+  cinema3d?: Cinema3DConfig;
   spotify?: SpotifyConfig;
 }
 
@@ -111,6 +141,7 @@ export interface OverlayToken {
   glowBlur?: number;
   motionBlur?: boolean;
   wordStagger?: boolean;
+  wordByWord?: WordByWordConfig;
   animIn: AnimInType;
   animInDuration?: number;
   animOut?: AnimOutType;
@@ -172,6 +203,17 @@ export const VALID_ANIM_OUT: readonly AnimOutType[] = [
   'whip-blur',
 ];
 export const VALID_ALIGNS: readonly TextAlignMode[] = ['left', 'center', 'right'];
+export const VALID_WORD_MODES: readonly WordRevealMode[] = ['even', 'custom'];
+export const VALID_WORD_EFFECTS: readonly WordRevealEffect[] = [
+  'blur-fade',
+  'pop-scale',
+  'slide-up',
+  'glow-surge',
+];
+export const VALID_WORD_LAYOUTS: readonly WordRevealLayout[] = [
+  'inline-center',
+  'stack-vertical',
+];
 
 function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
@@ -179,6 +221,40 @@ function isRecord(val: unknown): val is Record<string, unknown> {
 
 function isFiniteNumber(val: unknown): val is number {
   return typeof val === 'number' && Number.isFinite(val);
+}
+
+function validateCinema3D(
+  raw: unknown,
+  pathPrefix: string,
+  pushErr: (path: string, message: string) => void
+): void {
+  if (!isRecord(raw)) {
+    pushErr(pathPrefix, 'cinema3d phải là một Object { enabled, intensity?, parallaxDepth?, filmGrain? }.');
+    return;
+  }
+  if (typeof raw.enabled !== 'boolean') {
+    pushErr(`${pathPrefix}.enabled`, 'enabled phải là boolean (true/false).');
+  }
+  if (raw.intensity !== undefined && (!isFiniteNumber(raw.intensity) || raw.intensity < 0 || raw.intensity > 3)) {
+    pushErr(`${pathPrefix}.intensity`, 'intensity phải là số từ 0 đến 3 (khuyên dùng 0..1.5).');
+  }
+  if (
+    raw.parallaxDepth !== undefined &&
+    (!isFiniteNumber(raw.parallaxDepth) || raw.parallaxDepth < 0 || raw.parallaxDepth > 3)
+  ) {
+    pushErr(`${pathPrefix}.parallaxDepth`, 'parallaxDepth phải là số từ 0 đến 3 (khuyên dùng 0..1.5).');
+  }
+  if (raw.filmGrain !== undefined && (!isFiniteNumber(raw.filmGrain) || raw.filmGrain < 0 || raw.filmGrain > 1)) {
+    pushErr(`${pathPrefix}.filmGrain`, 'filmGrain phải là số từ 0 đến 1.');
+  }
+  if (
+    raw.chromaticAberration !== undefined &&
+    (!isFiniteNumber(raw.chromaticAberration) ||
+      raw.chromaticAberration < 0 ||
+      raw.chromaticAberration > 3)
+  ) {
+    pushErr(`${pathPrefix}.chromaticAberration`, 'chromaticAberration phải là số từ 0 đến 3.');
+  }
 }
 
 export function validateOverlayScript(raw: unknown): ValidationResult {
@@ -226,6 +302,10 @@ export function validateOverlayScript(raw: unknown): ValidationResult {
       pushErr('meta.duration', 'Thời lượng (duration) phải là số dương (giây), tối đa 3600s.');
     }
 
+    if (meta.cinema3d !== undefined) {
+      validateCinema3D(meta.cinema3d, 'meta.cinema3d', pushErr);
+    }
+
     const bg = meta.background;
     if (!isRecord(bg)) {
       pushErr('meta.background', 'Thiếu cấu hình "meta.background".');
@@ -257,6 +337,9 @@ export function validateOverlayScript(raw: unknown): ValidationResult {
         if (bg[key] !== undefined && typeof bg[key] !== 'boolean') {
           pushErr(`meta.background.${key}`, `Trường "${key}" phải là boolean (true/false).`);
         }
+      }
+      if (bg.cinema3d !== undefined) {
+        validateCinema3D(bg.cinema3d, 'meta.background.cinema3d', pushErr);
       }
     }
 
@@ -431,6 +514,66 @@ export function validateOverlayScript(raw: unknown): ValidationResult {
           (!isFiniteNumber(tok.animOutDuration) || tok.animOutDuration < 0)
         ) {
           pushErr(`${tPath}.animOutDuration`, 'animOutDuration phải là số >= 0.');
+        }
+
+        if (tok.wordByWord !== undefined) {
+          const wbw = tok.wordByWord;
+          if (!isRecord(wbw)) {
+            pushErr(`${tPath}.wordByWord`, 'wordByWord phải là Object { enabled, ... }.');
+          } else {
+            if (typeof wbw.enabled !== 'boolean') {
+              pushErr(`${tPath}.wordByWord.enabled`, 'enabled phải là boolean.');
+            }
+            if (
+              wbw.mode !== undefined &&
+              (typeof wbw.mode !== 'string' || !VALID_WORD_MODES.includes(wbw.mode as WordRevealMode))
+            ) {
+              pushErr(
+                `${tPath}.wordByWord.mode`,
+                `mode chỉ chấp nhận: ${VALID_WORD_MODES.join(', ')}.`
+              );
+            }
+            if (wbw.timings !== undefined) {
+              if (
+                !Array.isArray(wbw.timings) ||
+                wbw.timings.some((n) => !isFiniteNumber(n) || n < 0)
+              ) {
+                pushErr(`${tPath}.wordByWord.timings`, 'timings phải là mảng các số >= 0.');
+              }
+            }
+            if (
+              wbw.wordDuration !== undefined &&
+              (!isFiniteNumber(wbw.wordDuration) || wbw.wordDuration <= 0 || wbw.wordDuration > 5)
+            ) {
+              pushErr(`${tPath}.wordByWord.wordDuration`, 'wordDuration phải là số dương (0..5s).');
+            }
+            if (
+              wbw.effect !== undefined &&
+              (typeof wbw.effect !== 'string' ||
+                !VALID_WORD_EFFECTS.includes(wbw.effect as WordRevealEffect))
+            ) {
+              pushErr(
+                `${tPath}.wordByWord.effect`,
+                `effect chỉ chấp nhận: ${VALID_WORD_EFFECTS.join(', ')}.`
+              );
+            }
+            if (
+              wbw.layout !== undefined &&
+              (typeof wbw.layout !== 'string' ||
+                !VALID_WORD_LAYOUTS.includes(wbw.layout as WordRevealLayout))
+            ) {
+              pushErr(
+                `${tPath}.wordByWord.layout`,
+                `layout chỉ chấp nhận: ${VALID_WORD_LAYOUTS.join(', ')}.`
+              );
+            }
+            if (
+              wbw.blurPx !== undefined &&
+              (!isFiniteNumber(wbw.blurPx) || wbw.blurPx < 0 || wbw.blurPx > 40)
+            ) {
+              pushErr(`${tPath}.wordByWord.blurPx`, 'blurPx phải là số từ 0 đến 40.');
+            }
+          }
         }
 
         if (tok.dualLayer !== undefined) {

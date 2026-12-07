@@ -31,6 +31,7 @@ import { STUDIO_PRESETS } from './presets';
 import {
   parseAndValidateScriptJson,
   type BackgroundConfig,
+  type Cinema3DConfig,
   type OverlayScript,
   type RenderMode,
   type SchemaValidationError,
@@ -43,10 +44,14 @@ import { WaveformScrubber } from './components/WaveformScrubber';
 import { formatElapsed, useCloudRender } from './hooks/useCloudRender';
 import {
   applyBackgroundTweak,
+  applyCinema3DTweak,
   clearStoredDraft,
+  getResolvedCinema3D,
+  isGlobalWordByWordEnabled,
   loadStoredDraft,
   saveStoredDraft,
   shiftScriptTiming,
+  toggleGlobalWordByWord,
 } from './utils/scriptTools';
 
 type RightTab = 'director' | 'media' | 'tapsync';
@@ -533,6 +538,22 @@ export const App: React.FC = () => {
     commitScriptUpdate(updated);
   };
 
+  const handleCinema3DTweak = (patch: Partial<Cinema3DConfig>) => {
+    const updated = applyCinema3DTweak(activeScript, patch);
+    commitScriptUpdate(updated);
+  };
+
+  const handleToggleGlobalWordByWord = () => {
+    const nextEnabled = !isGlobalWordByWordEnabled(activeScript);
+    const updated = toggleGlobalWordByWord(activeScript, nextEnabled);
+    commitScriptUpdate(updated);
+    showToast(
+      nextEnabled
+        ? 'Đã bật Word-by-Word cho toàn bài (không giật bố cục)'
+        : 'Đã tắt Word-by-Word toàn bài'
+    );
+  };
+
   const handleFormatJson = () => {
     try {
       const parsed = JSON.parse(jsonText);
@@ -757,6 +778,11 @@ export const App: React.FC = () => {
   );
   const isPortrait = previewHeight > previewWidth;
   const bgCfg = activeScript.meta.background;
+  const cinema3dCfg = getResolvedCinema3D(activeScript);
+  const globalWordByWordOn = useMemo(
+    () => isGlobalWordByWordEnabled(activeScript),
+    [activeScript]
+  );
 
   return (
     <div
@@ -1207,40 +1233,69 @@ export const App: React.FC = () => {
               </div>
 
               {/* Quick Tweaks Bar (synced directly back to JSON) */}
-              <div className="space-y-2 rounded-xl border border-zinc-800/90 bg-[#0A0D14] p-2.5">
+              <div className="space-y-2.5 rounded-xl border border-zinc-800/90 bg-[#0A0D14] p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="flex items-center gap-1 text-[11px] font-semibold text-zinc-300">
                     <SlidersHorizontal className="h-3 w-3 text-cyan-400" />
-                    Chỉnh nhanh hiệu ứng
+                    Quick Tweaks (đồng bộ JSON)
                   </span>
-                  <div className="flex flex-wrap gap-1">
-                    {(
-                      [
-                        { key: 'glassFrame', label: 'Khung kính' },
-                        { key: 'sparkles', label: 'Sao 4 cánh' },
-                        { key: 'raindrops', label: 'Giọt mưa' },
-                        { key: 'vignette', label: 'Vignette' },
-                      ] as const
-                    ).map(({ key, label }) => {
-                      const on = Boolean(bgCfg[key]);
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => handleQuickTweak(key, !on)}
-                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
-                            on
-                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                              : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
+                {/* 6 Instant Toggles */}
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { key: 'glassFrame', label: 'Khung kính' },
+                      { key: 'sparkles', label: 'Sao 4 cánh' },
+                      { key: 'raindrops', label: 'Giọt mưa' },
+                      { key: 'vignette', label: 'Vignette' },
+                    ] as const
+                  ).map(({ key, label }) => {
+                    const on = Boolean(bgCfg[key]);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleQuickTweak(key, !on)}
+                        className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                          on
+                            ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                            : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={handleToggleGlobalWordByWord}
+                    className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                      globalWordByWordOn
+                        ? 'border-cyan-400/70 bg-cyan-500/15 text-cyan-200'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                  >
+                    Word-by-Word toàn bài
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCinema3DTweak({ enabled: !cinema3dCfg.enabled })
+                    }
+                    className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                      cinema3dCfg.enabled
+                        ? 'border-pink-400/70 bg-pink-500/15 text-pink-200'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                  >
+                    Sóng phim 3D (cinema3d)
+                  </button>
+                </div>
+
+                {/* Sliders Row 1: Stars */}
                 <div className="grid grid-cols-2 gap-3 pt-0.5">
                   <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
                     <div className="flex justify-between font-mono">
@@ -1260,7 +1315,7 @@ export const App: React.FC = () => {
 
                   <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
                     <div className="flex justify-between font-mono">
-                      <span>Tốc độ trôi Y</span>
+                      <span>Tốc độ trôi sao</span>
                       <span className="text-zinc-200">{bgCfg.starSpeedY} px/s</span>
                     </div>
                     <input
@@ -1271,6 +1326,69 @@ export const App: React.FC = () => {
                       value={bgCfg.starSpeedY}
                       onChange={(e) => handleQuickTweak('starSpeedY', Number(e.target.value))}
                       className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                    />
+                  </label>
+                </div>
+
+                {/* Sliders Row 2: Cinema 3D Wave, Parallax Depth, Film Grain */}
+                <div className="grid grid-cols-3 gap-2.5 border-t border-zinc-800/70 pt-2">
+                  <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                    <div className="flex justify-between font-mono">
+                      <span>Sóng 3D</span>
+                      <span className="text-pink-200">
+                        {cinema3dCfg.intensity.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      value={cinema3dCfg.intensity}
+                      onChange={(e) =>
+                        handleCinema3DTweak({ intensity: Number(e.target.value) })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-pink-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                    <div className="flex justify-between font-mono">
+                      <span>Parallax</span>
+                      <span className="text-cyan-200">
+                        {cinema3dCfg.parallaxDepth.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      value={cinema3dCfg.parallaxDepth}
+                      onChange={(e) =>
+                        handleCinema3DTweak({ parallaxDepth: Number(e.target.value) })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                    <div className="flex justify-between font-mono">
+                      <span>Film Grain</span>
+                      <span className="text-amber-200">
+                        {Math.round(cinema3dCfg.filmGrain * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={cinema3dCfg.filmGrain}
+                      onChange={(e) =>
+                        handleCinema3DTweak({ filmGrain: Number(e.target.value) })
+                      }
+                      className="h-1.5 w-full cursor-pointer accent-amber-400"
                     />
                   </label>
                 </div>
