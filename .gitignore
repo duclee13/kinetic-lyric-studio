@@ -1,0 +1,13 @@
+node_modules/
+dist/
+chunks/
+downloaded-chunks/
+render-output/
+output_*.mp4
+merged_silent.mp4
+concat_list.txt
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

@@ -1,0 +1,183 @@
+name: Render Kinetic Lyric Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_name:
+        description: 'Tên thư mục job trong render-jobs/ (vd: demo-overlay, demo-aesthetic, demo-spotify)'
+        required: true
+        default: 'demo-overlay'
+        type: string
+      resolution:
+        description: 'Độ phân giải video xuất ra'
+        required: true
+        default: '1024x576'
+        type: choice
+        options:
+          - '1024x576'
+          - '780x576'
+          - '1920x1080'
+          - '1080x1920'
+      fps:
+        description: 'Số khung hình / giây (FPS)'
+        required: true
+        default: '30'
+        type: choice
+        options:
+          - '30'
+          - '60'
+      chunks:
+        description: 'Số luồng VM chia nhỏ song song (mặc định 1 để tiết kiệm slot VM)'
+        required: true
+        default: '1'
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '4'
+
+jobs:
+  render-chunks:
+    name: Render Chunk ${{ matrix.chunk }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        chunk: ${{ inputs.chunks == '4' && fromJSON('[0, 1, 2, 3]') || (inputs.chunks == '2' && fromJSON('[0, 1]') || fromJSON('[0]')) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install npm dependencies (skip unused browser binaries)
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm ci || npm install
+
+      - name: Install Playwright Chromium & system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Ensure FFmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
+      - name: Build static Web Studio & Headless Stage
+        run: npm run build
+
+      - name: Render deterministic frame chunk via Playwright -> FFmpeg stdin pipe
+        run: |
+          IFS='x' read -r WIDTH HEIGHT <<< "${{ inputs.resolution }}"
+          npx tsx scripts/render-cloud.ts \
+            --job "${{ inputs.job_name }}" \
+            --width "$WIDTH" \
+            --height "$HEIGHT" \
+            --fps "${{ inputs.fps }}" \
+            --chunk "${{ matrix.chunk }}" \
+            --total-chunks "${{ inputs.chunks }}" \
+            --out "chunks/chunk_${{ matrix.chunk }}.mp4"
+
+      - name: Upload rendered chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: chunks/chunk_${{ matrix.chunk }}.mp4
+          if-no-files-found: error
+          retention-days: 1
+
+  concat-and-mux:
+    name: Concat Chunks & Mux Audio
+    needs: render-chunks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (for optional audio track)
+        uses: actions/checkout@v4
+
+      - name: Ensure FFmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+
+      - name: Download all rendered chunk artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: chunk-*
+          path: downloaded-chunks
+          merge-multiple: true
+
+      - name: Concatenate video chunks & mux optional audio
+        env:
+          JOB_NAME: ${{ inputs.job_name }}
+          TOTAL_CHUNKS: ${{ inputs.chunks }}
+        run: |
+          set -euo pipefail
+          rm -f concat_list.txt
+
+          for ((i=0; i<TOTAL_CHUNKS; i++)); do
+            CHUNK_FILE="$PWD/downloaded-chunks/chunk_${i}.mp4"
+            if [[ ! -f "$CHUNK_FILE" ]]; then
+              echo "Thiếu file chunk: $CHUNK_FILE" >&2
+              exit 1
+            fi
+            echo "file '$CHUNK_FILE'" >> concat_list.txt
+          done
+
+          cat concat_list.txt
+          ffmpeg -y -f concat -safe 0 -i concat_list.txt -c copy merged_silent.mp4
+
+          JOB_DIR="render-jobs/${JOB_NAME}"
+          AUDIO_FILE=""
+          for candidate in "$JOB_DIR/audio.mp3" "$JOB_DIR/audio.wav" "$JOB_DIR/audio.m4a"; do
+            if [[ -f "$candidate" ]]; then
+              AUDIO_FILE="$candidate"
+              break
+            fi
+          done
+
+          if [[ -z "$AUDIO_FILE" && -d "$JOB_DIR" ]]; then
+            FIRST_MATCH=$(find "$JOB_DIR" -maxdepth 1 -type f \( -iname "*.mp3" -o -iname "*.wav" -o -iname "*.m4a" \) | sort | head -n 1 || true)
+            if [[ -n "$FIRST_MATCH" ]]; then
+              AUDIO_FILE="$FIRST_MATCH"
+            fi
+          fi
+
+          OUT_MP4="output_${JOB_NAME}.mp4"
+          if [[ -n "$AUDIO_FILE" ]]; then
+            echo "Phát hiện file nhạc: $AUDIO_FILE -> Đang mux AAC 192kbps..."
+            ffmpeg -y \
+              -i merged_silent.mp4 \
+              -i "$AUDIO_FILE" \
+              -map 0:v:0 \
+              -map 1:a:0 \
+              -c:v copy \
+              -c:a aac \
+              -b:a 192k \
+              -shortest \
+              -movflags +faststart \
+              "$OUT_MP4"
+          else
+            echo "Không có file nhạc trong $JOB_DIR -> Xuất MP4 hình ảnh thuần..."
+            ffmpeg -y -i merged_silent.mp4 -c copy -movflags +faststart "$OUT_MP4"
+          fi
+
+          ls -lh "$OUT_MP4"
+
+      - name: Upload final MP4 artifact (retained 7 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: output_${{ inputs.job_name }}
+          path: output_${{ inputs.job_name }}.mp4
+          if-no-files-found: error
+          retention-days: 7

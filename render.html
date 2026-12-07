@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kinetic Lyric Headless Stage</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css?family=Oswald:200,300,400,600,700%7CBe+Vietnam+Pro:400,500,600,700,800,900%7CDancing+Script:600,700%7CGreat+Vibes:400%7CPlayfair+Display:400,400i,600,700,700i%7CCormorant+Garamond:600,600i,700%7CChakra+Petch:600,700,700i%7CSyne:700,800%7CAmatic+SC:400,700%7CArchitects+Daughter:400%7CQuicksand:600,700%7CNunito:700,800,900&subset=vietnamese&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        overflow: hidden;
+      }
+      #stage {
+        position: fixed;
+        top: 0;
+        left: 0;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <script type="module" src="/src/renderEntry.ts"></script>
+  </body>
+</html>

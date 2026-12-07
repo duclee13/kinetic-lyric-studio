@@ -1,0 +1,284 @@
+{
+  "meta": {
+    "title": "Chuyến Xe Hoàng Hôn — 2-Pha Rap Kinetic & POV Khung Kính",
+    "mode": "aesthetic",
+    "width": 780,
+    "height": 576,
+    "fps": 30,
+    "duration": 20.0,
+    "background": {
+      "type": "video",
+      "starCount": 42,
+      "starSpeedY": -7.5,
+      "sparkles": true,
+      "bottomLeftStar": true,
+      "lightLeak": true,
+      "glassFrame": true,
+      "raindrops": false,
+      "vignette": true,
+      "seed": 202602
+    }
+  },
+  "scenes": [
+    {
+      "id": "pha1-rap-01",
+      "zone": "center",
+      "start": 0.0,
+      "end": 2.8,
+      "glassFrame": false,
+      "tokens": [
+        {
+          "id": "rap1-line1",
+          "text": "BẬT ĐÈN PHA GIỮA ĐÊM ĐEN",
+          "start": 0.05,
+          "end": 2.78,
+          "fontRole": "cyber",
+          "fontSize": 34,
+          "italic": true,
+          "letterSpacing": 2,
+          "x": 0.5,
+          "y": 0.42,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#00F0FF",
+          "glowBlur": 18,
+          "motionBlur": true,
+          "animIn": "glitch-wave",
+          "animInDuration": 0.34,
+          "animOut": "whip-blur",
+          "animOutDuration": 0.26
+        },
+        {
+          "id": "rap1-line2",
+          "text": "TỐC ĐỘ KHÔNG PHANH",
+          "subText": "// 120 KM/H //",
+          "start": 0.65,
+          "end": 2.8,
+          "fontRole": "bold",
+          "fontSize": 44,
+          "letterSpacing": 2,
+          "x": 0.5,
+          "y": 0.55,
+          "align": "center",
+          "color": "#FF2A54",
+          "glowColor": "#FF1E56",
+          "glowBlur": 22,
+          "motionBlur": true,
+          "animIn": "rgb-split",
+          "animInDuration": 0.3,
+          "animOut": "whip-blur",
+          "animOutDuration": 0.26
+        }
+      ]
+    },
+    {
+      "id": "pha1-rap-02",
+      "zone": "center",
+      "start": 2.72,
+      "end": 5.55,
+      "transitionIn": "whip-blur",
+      "glassFrame": false,
+      "tokens": [
+        {
+          "id": "rap2-line1",
+          "text": "NHỊP BASS DỘI VÀO LỒNG NGỰC",
+          "start": 2.75,
+          "end": 5.52,
+          "fontRole": "condensed",
+          "fontSize": 46,
+          "fontWeight": 700,
+          "scaleX": 0.86,
+          "letterSpacing": 2,
+          "x": 0.5,
+          "y": 0.43,
+          "align": "center",
+          "color": "#00F0FF",
+          "glowColor": "#00F0FF",
+          "glowBlur": 20,
+          "motionBlur": true,
+          "animIn": "rgb-split",
+          "animInDuration": 0.28,
+          "animOut": "whip-blur",
+          "animOutDuration": 0.26
+        },
+        {
+          "id": "rap2-line2",
+          "text": "[ KHÔNG QUAY ĐẦU LẠI ]",
+          "start": 3.4,
+          "end": 5.55,
+          "fontRole": "cyber",
+          "fontSize": 32,
+          "italic": true,
+          "letterSpacing": 3,
+          "x": 0.5,
+          "y": 0.56,
+          "align": "center",
+          "color": "#FF4DFF",
+          "glowColor": "#FF2AE0",
+          "glowBlur": 20,
+          "motionBlur": true,
+          "animIn": "glitch-wave",
+          "animInDuration": 0.32,
+          "animOut": "whip-blur",
+          "animOutDuration": 0.26
+        }
+      ]
+    },
+    {
+      "id": "pha1-rap-03",
+      "zone": "center",
+      "start": 5.48,
+      "end": 8.42,
+      "transitionIn": "whip-blur",
+      "glassFrame": false,
+      "tokens": [
+        {
+          "id": "rap3-part1",
+          "text": "BỎ LẠI PHỐ THỊ PHÍA SAU",
+          "start": 5.5,
+          "end": 6.95,
+          "fontRole": "bold",
+          "fontSize": 38,
+          "x": 0.5,
+          "y": 0.48,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#00F0FF",
+          "glowBlur": 18,
+          "motionBlur": true,
+          "animIn": "glitch-wave",
+          "animInDuration": 0.28,
+          "animOut": "cut"
+        },
+        {
+          "id": "rap3-part2",
+          "text": "CHỈ CÒN GIÓ & BẦU TRỜI",
+          "subText": ">> DROP BEAT >>",
+          "start": 6.95,
+          "end": 8.42,
+          "fontRole": "bold",
+          "fontSize": 42,
+          "x": 0.5,
+          "y": 0.48,
+          "align": "center",
+          "color": "#FF2A54",
+          "glowColor": "#FF2A54",
+          "glowBlur": 24,
+          "motionBlur": true,
+          "animIn": "scale-pop",
+          "animInDuration": 0.24,
+          "animOut": "whip-blur",
+          "animOutDuration": 0.28
+        }
+      ]
+    },
+    {
+      "id": "pha2-glass-01",
+      "zone": "center",
+      "start": 8.38,
+      "end": 12.3,
+      "transitionIn": "flash",
+      "glassFrame": true,
+      "tokens": [
+        {
+          "id": "glass1-dual",
+          "text": "Chiều hoàng hôn buông nhẹ",
+          "subText": "✦ khung cửa kính mờ sương ✦",
+          "start": 8.45,
+          "end": 12.28,
+          "fontRole": "serif",
+          "fontSize": 34,
+          "italic": true,
+          "letterSpacing": 1,
+          "x": 0.5,
+          "y": 0.49,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFE4D6",
+          "glowBlur": 14,
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.7,
+          "animOut": "letter-shatter",
+          "animOutDuration": 0.65,
+          "dualLayer": {
+            "bgText": "Chieu hoang hon",
+            "bgColor": "#FF7A2F",
+            "bgFontSize": 76
+          }
+        }
+      ]
+    },
+    {
+      "id": "pha2-glass-02",
+      "zone": "center",
+      "start": 12.25,
+      "end": 16.2,
+      "transitionIn": "cross-fade",
+      "glassFrame": true,
+      "tokens": [
+        {
+          "id": "glass2-dual",
+          "text": "Giữ lấy giấc mơ dịu êm",
+          "subText": "( để lòng thôi chơi vơi )",
+          "start": 12.3,
+          "end": 16.18,
+          "fontRole": "serif",
+          "fontSize": 34,
+          "italic": true,
+          "letterSpacing": 1,
+          "x": 0.5,
+          "y": 0.49,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#CCFBF1",
+          "glowBlur": 14,
+          "animIn": "slide-up",
+          "animInDuration": 0.55,
+          "animOut": "letter-shatter",
+          "animOutDuration": 0.65,
+          "dualLayer": {
+            "bgText": "Giu lay giac mo",
+            "bgColor": "#25E6FF",
+            "bgFontSize": 78
+          }
+        }
+      ]
+    },
+    {
+      "id": "pha2-glass-03",
+      "zone": "center",
+      "start": 16.15,
+      "end": 20.0,
+      "transitionIn": "cross-fade",
+      "glassFrame": true,
+      "tokens": [
+        {
+          "id": "glass3-dual",
+          "text": "Tan vào mây trời bình yên",
+          "subText": "✦ POV • Aesthetic Lyric ✦",
+          "start": 16.2,
+          "end": 19.95,
+          "fontRole": "serif",
+          "fontSize": 35,
+          "italic": true,
+          "letterSpacing": 1,
+          "x": 0.5,
+          "y": 0.49,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFD6E7",
+          "glowBlur": 16,
+          "animIn": "fade",
+          "animInDuration": 0.55,
+          "animOut": "letter-shatter",
+          "animOutDuration": 0.72,
+          "dualLayer": {
+            "bgText": "Tan vao may troi",
+            "bgColor": "#FF6B9D",
+            "bgFontSize": 76
+          }
+        }
+      ]
+    }
+  ]
+}

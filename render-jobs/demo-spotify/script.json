@@ -1,0 +1,259 @@
+{
+  "meta": {
+    "title": "Cơn Mưa Ngang Qua Khung Kính — Spotify Rain Mode",
+    "mode": "spotify",
+    "width": 780,
+    "height": 576,
+    "fps": 30,
+    "duration": 20.0,
+    "background": {
+      "type": "black",
+      "starCount": 26,
+      "starSpeedY": -6.0,
+      "sparkles": false,
+      "glassFrame": false,
+      "raindrops": true,
+      "vignette": true,
+      "seed": 202603
+    },
+    "spotify": {
+      "playlistTitle": "Đêm Mưa Thành Phố • Sad Vibes",
+      "playlist": [
+        {
+          "title": "Hẹn Một Mai Nắng Lên",
+          "artist": "Khánh Linh",
+          "coverColor": "#3B82F6",
+          "durationLabel": "3:48"
+        },
+        {
+          "title": "Phố Cũ Còn Mưa Bay",
+          "artist": "Minh Vũ",
+          "coverColor": "#8B5CF6",
+          "durationLabel": "4:12"
+        },
+        {
+          "title": "Chuyến Tàu Lúc Nửa Đêm",
+          "artist": "Hoàng Hải • Lam",
+          "coverColor": "#F59E0B",
+          "durationLabel": "3:35"
+        },
+        {
+          "title": "Cơn Mưa Ngang Qua Khung Kính",
+          "artist": "Hà Anh • Indie",
+          "coverColor": "#1DB954",
+          "durationLabel": "4:05"
+        },
+        {
+          "title": "Lời Chưa Kịp Nói",
+          "artist": "Đức Phúc An",
+          "coverColor": "#EC4899",
+          "durationLabel": "3:54"
+        },
+        {
+          "title": "Bình Yên Phía Cuối Đường",
+          "artist": "Thảo Nguyên",
+          "coverColor": "#14B8A6",
+          "durationLabel": "4:21"
+        }
+      ],
+      "activeIndex": 3,
+      "scrollDuration": 3.2,
+      "slashTransition": true,
+      "unblurOutro": true
+    }
+  },
+  "scenes": [
+    {
+      "id": "sp-stanza-01",
+      "zone": "center",
+      "start": 3.55,
+      "end": 7.2,
+      "tokens": [
+        {
+          "id": "sp1-l1",
+          "text": "NHÌN GIỌT MƯA LĂN TRÊN KHUNG KÍNH",
+          "start": 3.58,
+          "end": 7.18,
+          "fontRole": "bold",
+          "fontSize": 25,
+          "letterSpacing": 1.2,
+          "x": 0.5,
+          "y": 0.46,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 14,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 0.85,
+          "animOut": "fade",
+          "animOutDuration": 0.28
+        },
+        {
+          "id": "sp1-l2",
+          "text": "CHẲNG AI THẤU ĐƯỢC LÒNG MÌNH",
+          "start": 4.55,
+          "end": 7.18,
+          "fontRole": "bold",
+          "fontSize": 27,
+          "letterSpacing": 1.4,
+          "x": 0.5,
+          "y": 0.56,
+          "align": "center",
+          "color": "#FF2E4C",
+          "glowColor": "#FF1A3C",
+          "glowBlur": 24,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 1.0,
+          "animOut": "fade",
+          "animOutDuration": 0.28
+        }
+      ]
+    },
+    {
+      "id": "sp-stanza-02",
+      "zone": "center",
+      "start": 7.25,
+      "end": 10.95,
+      "tokens": [
+        {
+          "id": "sp2-l1",
+          "text": "BẢN NHẠC QUEN VANG LÊN KHE KHẼ",
+          "start": 7.28,
+          "end": 10.92,
+          "fontRole": "bold",
+          "fontSize": 25,
+          "letterSpacing": 1.2,
+          "x": 0.5,
+          "y": 0.46,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 14,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 0.85,
+          "animOut": "fade",
+          "animOutDuration": 0.28
+        },
+        {
+          "id": "sp2-l2",
+          "text": "NHẮC TÊN NGƯỜI TỪNG ĐẬM SÂU",
+          "start": 8.25,
+          "end": 10.92,
+          "fontRole": "bold",
+          "fontSize": 27,
+          "letterSpacing": 1.4,
+          "x": 0.5,
+          "y": 0.56,
+          "align": "center",
+          "color": "#FFA62B",
+          "glowColor": "#FF7A00",
+          "glowBlur": 24,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 1.0,
+          "animOut": "fade",
+          "animOutDuration": 0.28
+        }
+      ]
+    },
+    {
+      "id": "sp-stanza-03",
+      "zone": "center",
+      "start": 11.0,
+      "end": 14.7,
+      "tokens": [
+        {
+          "id": "sp3-l1",
+          "text": "ĐÈN ĐƯỜNG KHUYA NHÒE TRONG SƯƠNG ƯỚT",
+          "start": 11.05,
+          "end": 14.68,
+          "fontRole": "bold",
+          "fontSize": 24,
+          "letterSpacing": 1.2,
+          "x": 0.5,
+          "y": 0.46,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 14,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 0.85,
+          "animOut": "fade",
+          "animOutDuration": 0.28
+        },
+        {
+          "id": "sp3-l2",
+          "text": "KÝ ỨC XƯA CHƯA KỊP PHAI MÀU",
+          "start": 12.0,
+          "end": 14.68,
+          "fontRole": "bold",
+          "fontSize": 27,
+          "letterSpacing": 1.4,
+          "x": 0.5,
+          "y": 0.56,
+          "align": "center",
+          "color": "#38BDF8",
+          "glowColor": "#0284C7",
+          "glowBlur": 24,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 1.0,
+          "animOut": "fade",
+          "animOutDuration": 0.28
+        }
+      ]
+    },
+    {
+      "id": "sp-stanza-04",
+      "zone": "center",
+      "start": 14.75,
+      "end": 18.35,
+      "tokens": [
+        {
+          "id": "sp4-l1",
+          "text": "ĐỂ CƠN MƯA CUỐN TRÔI NỖI NHỚ",
+          "start": 14.8,
+          "end": 18.3,
+          "fontRole": "bold",
+          "fontSize": 25,
+          "letterSpacing": 1.2,
+          "x": 0.5,
+          "y": 0.46,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 14,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 0.85,
+          "animOut": "fade",
+          "animOutDuration": 0.35
+        },
+        {
+          "id": "sp4-l2",
+          "text": "TRẢ LẠI ĐÊM YÊN BÌNH NHƯ XƯA",
+          "start": 15.72,
+          "end": 18.3,
+          "fontRole": "bold",
+          "fontSize": 27,
+          "letterSpacing": 1.4,
+          "x": 0.5,
+          "y": 0.56,
+          "align": "center",
+          "color": "#FF2E4C",
+          "glowColor": "#FF1A3C",
+          "glowBlur": 25,
+          "wordStagger": true,
+          "animIn": "pop",
+          "animInDuration": 1.0,
+          "animOut": "fade",
+          "animOutDuration": 0.35
+        }
+      ]
+    }
+  ]
+}
