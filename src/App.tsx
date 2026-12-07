@@ -31,7 +31,9 @@ import { STUDIO_PRESETS } from './presets';
 import {
   parseAndValidateScriptJson,
   type BackgroundConfig,
+  type BeatBlurConfig,
   type Cinema3DConfig,
+  type FilmScanWaveConfig,
   type OverlayScript,
   type RenderMode,
   type SchemaValidationError,
@@ -44,9 +46,13 @@ import { WaveformScrubber } from './components/WaveformScrubber';
 import { formatElapsed, useCloudRender } from './hooks/useCloudRender';
 import {
   applyBackgroundTweak,
+  applyBeatBlurTweak,
   applyCinema3DTweak,
+  applyFilmScanWaveTweak,
   clearStoredDraft,
+  getResolvedBeatBlur,
   getResolvedCinema3D,
+  getResolvedFilmScanWave,
   isGlobalWordByWordEnabled,
   loadStoredDraft,
   saveStoredDraft,
@@ -543,6 +549,16 @@ export const App: React.FC = () => {
     commitScriptUpdate(updated);
   };
 
+  const handleFilmScanWaveTweak = (patch: Partial<FilmScanWaveConfig>) => {
+    const updated = applyFilmScanWaveTweak(activeScript, patch);
+    commitScriptUpdate(updated);
+  };
+
+  const handleBeatBlurTweak = (patch: Partial<BeatBlurConfig>) => {
+    const updated = applyBeatBlurTweak(activeScript, patch);
+    commitScriptUpdate(updated);
+  };
+
   const handleToggleGlobalWordByWord = () => {
     const nextEnabled = !isGlobalWordByWordEnabled(activeScript);
     const updated = toggleGlobalWordByWord(activeScript, nextEnabled);
@@ -779,6 +795,8 @@ export const App: React.FC = () => {
   const isPortrait = previewHeight > previewWidth;
   const bgCfg = activeScript.meta.background;
   const cinema3dCfg = getResolvedCinema3D(activeScript);
+  const filmWaveCfg = getResolvedFilmScanWave(activeScript);
+  const beatBlurCfg = getResolvedBeatBlur(activeScript);
   const globalWordByWordOn = useMemo(
     () => isGlobalWordByWordEnabled(activeScript),
     [activeScript]
@@ -1291,7 +1309,35 @@ export const App: React.FC = () => {
                         : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
                     }`}
                   >
-                    Sóng phim 3D (cinema3d)
+                    Sóng phim 3D
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleFilmScanWaveTweak({ enabled: !filmWaveCfg.enabled })
+                    }
+                    className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                      filmWaveCfg.enabled
+                        ? 'border-violet-400/70 bg-violet-500/15 text-violet-200'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                  >
+                    Sóng quét ngang (filmScanWave)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleBeatBlurTweak({ enabled: !beatBlurCfg.enabled })
+                    }
+                    className={`rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                      beatBlurCfg.enabled
+                        ? 'border-amber-400/70 bg-amber-500/15 text-amber-200'
+                        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                    }`}
+                  >
+                    Beat Blur
                   </button>
                 </div>
 
@@ -1392,6 +1438,106 @@ export const App: React.FC = () => {
                     />
                   </label>
                 </div>
+
+                {/* Contextual Sliders for Rolling Scanline Wave (filmScanWave) */}
+                {filmWaveCfg.enabled && (
+                  <div className="grid grid-cols-3 gap-2.5 border-t border-zinc-800/70 pt-2">
+                    <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                      <div className="flex justify-between font-mono">
+                        <span>Gai sóng X</span>
+                        <span className="text-violet-200">{filmWaveCfg.amplitudeX}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={4}
+                        max={120}
+                        step={2}
+                        value={filmWaveCfg.amplitudeX}
+                        onChange={(e) =>
+                          handleFilmScanWaveTweak({ amplitudeX: Number(e.target.value) })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-violet-400"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                      <div className="flex justify-between font-mono">
+                        <span>Dải sóng</span>
+                        <span className="text-violet-200">{filmWaveCfg.bandHeight}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={6}
+                        max={64}
+                        step={2}
+                        value={filmWaveCfg.bandHeight}
+                        onChange={(e) =>
+                          handleFilmScanWaveTweak({ bandHeight: Number(e.target.value) })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-violet-400"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                      <div className="flex justify-between font-mono">
+                        <span>Tốc độ Y</span>
+                        <span className="text-violet-200">{filmWaveCfg.speedY}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={180}
+                        step={4}
+                        value={filmWaveCfg.speedY}
+                        onChange={(e) =>
+                          handleFilmScanWaveTweak({ speedY: Number(e.target.value) })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-violet-400"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* Contextual Sliders for Beat Directional Blur (beatBlur) */}
+                {beatBlurCfg.enabled && (
+                  <div className="grid grid-cols-2 gap-3 border-t border-zinc-800/70 pt-2">
+                    <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                      <div className="flex justify-between font-mono">
+                        <span>Độ nhòe Beat</span>
+                        <span className="text-amber-200">{beatBlurCfg.strength}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={4}
+                        max={80}
+                        step={2}
+                        value={beatBlurCfg.strength}
+                        onChange={(e) =>
+                          handleBeatBlurTweak({ strength: Number(e.target.value) })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-amber-400"
+                      />
+                    </label>
+
+                    <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                      <div className="flex justify-between font-mono">
+                        <span>Góc nhòe (độ)</span>
+                        <span className="text-amber-200">{beatBlurCfg.angleDeg}°</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-90}
+                        max={90}
+                        step={5}
+                        value={beatBlurCfg.angleDeg}
+                        onChange={(e) =>
+                          handleBeatBlurTweak({ angleDeg: Number(e.target.value) })
+                        }
+                        className="h-1.5 w-full cursor-pointer accent-amber-400"
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* Global Time Shift Toolbar */}

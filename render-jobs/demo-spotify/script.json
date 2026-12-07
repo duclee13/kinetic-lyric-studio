@@ -22,6 +22,24 @@
       },
       "seed": 202603
     },
+    "filmScanWave": {
+      "enabled": false,
+      "bandHeight": 20,
+      "speedY": 58,
+      "amplitudeX": 44,
+      "frequency": 0.42,
+      "phaseSpeed": 16,
+      "bandCount": 2,
+      "cornerStar": true
+    },
+    "beatBlur": {
+      "enabled": false,
+      "strength": 22,
+      "angleDeg": 0,
+      "decay": 0.2,
+      "zoomPunch": 0.025,
+      "onSceneStart": true
+    },
     "spotify": {
       "playlistTitle": "Đêm Mưa Thành Phố • Sad Vibes",
       "playlist": [

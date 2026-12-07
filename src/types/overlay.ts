@@ -66,6 +66,44 @@ export interface Cinema3DConfig {
   chromaticAberration?: number;
 }
 
+export interface FilmScanWaveConfig {
+  enabled: boolean;
+  /** Narrow horizontal scan band height in px at 576p (default 20) */
+  bandHeight?: number;
+  /** Vertical downward sweep speed in px/s at 576p (default 58) */
+  speedY?: number;
+  /** Max horizontal spike displacement amplitude in px at 576p (default 48) */
+  amplitudeX?: number;
+  /** Spatial spike frequency inside each band (default 0.42) */
+  frequency?: number;
+  /** Phase reversal speed left/right of horizontal spikes (default 16) */
+  phaseSpeed?: number;
+  /** Number of parallel evenly spaced rolling bands: 1 or 2 (default 2) */
+  bandCount?: number;
+  /** Render 4-point sparkle star icon at bottom-left subject to the same wave (default true) */
+  cornerStar?: boolean;
+}
+
+export interface BeatBlurConfig {
+  enabled: boolean;
+  /** Explicit beat timestamps in seconds (optional, works with Tap-to-Sync!) */
+  beats?: number[];
+  /** Constant BPM cadence if beats[] is not set (e.g. 120) */
+  bpm?: number;
+  /** Beat phase offset in seconds when using bpm (default 0) */
+  offset?: number;
+  /** Max directional blur streak px at 576p (default 26) */
+  strength?: number;
+  /** Streak direction angle in degrees: 0 = horizontal, 90 = vertical (default 0) */
+  angleDeg?: number;
+  /** Decay duration of each beat pulse in seconds (default 0.22) */
+  decay?: number;
+  /** Subtle beat zoom punch (default 0.035) */
+  zoomPunch?: number;
+  /** Automatically trigger beat directional blur on each scene.start (default true) */
+  onSceneStart?: boolean;
+}
+
 export interface BackgroundConfig {
   type: BackgroundType;
   starCount: number;
@@ -77,6 +115,8 @@ export interface BackgroundConfig {
   raindrops?: boolean;
   vignette?: boolean;
   cinema3d?: Cinema3DConfig;
+  filmScanWave?: FilmScanWaveConfig;
+  beatBlur?: BeatBlurConfig;
   seed: number;
 }
 
@@ -105,6 +145,8 @@ export interface OverlayMeta {
   duration: number;
   background: BackgroundConfig;
   cinema3d?: Cinema3DConfig;
+  filmScanWave?: FilmScanWaveConfig;
+  beatBlur?: BeatBlurConfig;
   spotify?: SpotifyConfig;
 }
 
@@ -257,6 +299,84 @@ function validateCinema3D(
   }
 }
 
+function validateFilmScanWave(
+  raw: unknown,
+  pathPrefix: string,
+  pushErr: (path: string, message: string) => void
+): void {
+  if (!isRecord(raw)) {
+    pushErr(pathPrefix, 'filmScanWave phải là Object { enabled, bandHeight?, speedY?, amplitudeX?, ... }.');
+    return;
+  }
+  if (typeof raw.enabled !== 'boolean') {
+    pushErr(`${pathPrefix}.enabled`, 'enabled phải là boolean.');
+  }
+  if (raw.bandHeight !== undefined && (!isFiniteNumber(raw.bandHeight) || raw.bandHeight <= 0 || raw.bandHeight > 400)) {
+    pushErr(`${pathPrefix}.bandHeight`, 'bandHeight phải là số từ 1 đến 400 (mặc định 20).');
+  }
+  if (raw.speedY !== undefined && !isFiniteNumber(raw.speedY)) {
+    pushErr(`${pathPrefix}.speedY`, 'speedY phải là số (px/s theo 576p, mặc định 58).');
+  }
+  if (raw.amplitudeX !== undefined && (!isFiniteNumber(raw.amplitudeX) || raw.amplitudeX < 0 || raw.amplitudeX > 300)) {
+    pushErr(`${pathPrefix}.amplitudeX`, 'amplitudeX phải là số từ 0 đến 300 (mặc định 48).');
+  }
+  if (raw.frequency !== undefined && (!isFiniteNumber(raw.frequency) || raw.frequency <= 0 || raw.frequency > 5)) {
+    pushErr(`${pathPrefix}.frequency`, 'frequency phải là số dương (0..5, mặc định 0.42).');
+  }
+  if (raw.phaseSpeed !== undefined && !isFiniteNumber(raw.phaseSpeed)) {
+    pushErr(`${pathPrefix}.phaseSpeed`, 'phaseSpeed phải là số (mặc định 16).');
+  }
+  if (
+    raw.bandCount !== undefined &&
+    (!isFiniteNumber(raw.bandCount) || !Number.isInteger(raw.bandCount) || raw.bandCount < 1 || raw.bandCount > 4)
+  ) {
+    pushErr(`${pathPrefix}.bandCount`, 'bandCount phải là số nguyên từ 1 đến 4 (mặc định 2).');
+  }
+  if (raw.cornerStar !== undefined && typeof raw.cornerStar !== 'boolean') {
+    pushErr(`${pathPrefix}.cornerStar`, 'cornerStar phải là boolean.');
+  }
+}
+
+function validateBeatBlur(
+  raw: unknown,
+  pathPrefix: string,
+  pushErr: (path: string, message: string) => void
+): void {
+  if (!isRecord(raw)) {
+    pushErr(pathPrefix, 'beatBlur phải là Object { enabled, beats?, bpm?, strength?, angleDeg?, decay? }.');
+    return;
+  }
+  if (typeof raw.enabled !== 'boolean') {
+    pushErr(`${pathPrefix}.enabled`, 'enabled phải là boolean.');
+  }
+  if (raw.beats !== undefined) {
+    if (!Array.isArray(raw.beats) || raw.beats.some((n) => !isFiniteNumber(n) || n < 0)) {
+      pushErr(`${pathPrefix}.beats`, 'beats phải là mảng các mốc giây >= 0.');
+    }
+  }
+  if (raw.bpm !== undefined && (!isFiniteNumber(raw.bpm) || raw.bpm < 20 || raw.bpm > 300)) {
+    pushErr(`${pathPrefix}.bpm`, 'bpm phải từ 20 đến 300.');
+  }
+  if (raw.offset !== undefined && (!isFiniteNumber(raw.offset) || raw.offset < 0)) {
+    pushErr(`${pathPrefix}.offset`, 'offset phải là số >= 0.');
+  }
+  if (raw.strength !== undefined && (!isFiniteNumber(raw.strength) || raw.strength < 0 || raw.strength > 180)) {
+    pushErr(`${pathPrefix}.strength`, 'strength phải từ 0 đến 180 (mặc định 26).');
+  }
+  if (raw.angleDeg !== undefined && !isFiniteNumber(raw.angleDeg)) {
+    pushErr(`${pathPrefix}.angleDeg`, 'angleDeg phải là số (độ, mặc định 0).');
+  }
+  if (raw.decay !== undefined && (!isFiniteNumber(raw.decay) || raw.decay <= 0 || raw.decay > 3)) {
+    pushErr(`${pathPrefix}.decay`, 'decay phải từ 0.02 đến 3 giây (mặc định 0.22).');
+  }
+  if (raw.zoomPunch !== undefined && (!isFiniteNumber(raw.zoomPunch) || raw.zoomPunch < 0 || raw.zoomPunch > 0.4)) {
+    pushErr(`${pathPrefix}.zoomPunch`, 'zoomPunch phải từ 0 đến 0.4.');
+  }
+  if (raw.onSceneStart !== undefined && typeof raw.onSceneStart !== 'boolean') {
+    pushErr(`${pathPrefix}.onSceneStart`, 'onSceneStart phải là boolean.');
+  }
+}
+
 export function validateOverlayScript(raw: unknown): ValidationResult {
   const errors: SchemaValidationError[] = [];
   const pushErr = (path: string, message: string) => {
@@ -305,6 +425,12 @@ export function validateOverlayScript(raw: unknown): ValidationResult {
     if (meta.cinema3d !== undefined) {
       validateCinema3D(meta.cinema3d, 'meta.cinema3d', pushErr);
     }
+    if (meta.filmScanWave !== undefined) {
+      validateFilmScanWave(meta.filmScanWave, 'meta.filmScanWave', pushErr);
+    }
+    if (meta.beatBlur !== undefined) {
+      validateBeatBlur(meta.beatBlur, 'meta.beatBlur', pushErr);
+    }
 
     const bg = meta.background;
     if (!isRecord(bg)) {
@@ -340,6 +466,12 @@ export function validateOverlayScript(raw: unknown): ValidationResult {
       }
       if (bg.cinema3d !== undefined) {
         validateCinema3D(bg.cinema3d, 'meta.background.cinema3d', pushErr);
+      }
+      if (bg.filmScanWave !== undefined) {
+        validateFilmScanWave(bg.filmScanWave, 'meta.background.filmScanWave', pushErr);
+      }
+      if (bg.beatBlur !== undefined) {
+        validateBeatBlur(bg.beatBlur, 'meta.background.beatBlur', pushErr);
       }
     }
 

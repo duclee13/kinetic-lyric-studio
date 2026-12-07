@@ -23,6 +23,24 @@
         "filmGrain": 0.24
       },
       "seed": 202602
+    },
+    "filmScanWave": {
+      "enabled": true,
+      "bandHeight": 20,
+      "speedY": 58,
+      "amplitudeX": 48,
+      "frequency": 0.42,
+      "phaseSpeed": 16,
+      "bandCount": 2,
+      "cornerStar": true
+    },
+    "beatBlur": {
+      "enabled": true,
+      "strength": 28,
+      "angleDeg": 0,
+      "decay": 0.22,
+      "zoomPunch": 0.035,
+      "onSceneStart": true
     }
   },
   "scenes": [

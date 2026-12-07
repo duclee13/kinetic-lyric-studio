@@ -1,6 +1,8 @@
 import type {
   BackgroundConfig,
+  BeatBlurConfig,
   Cinema3DConfig,
+  FilmScanWaveConfig,
   OverlayScript,
 } from '../types/overlay';
 
@@ -19,6 +21,28 @@ export const DEFAULT_CINEMA_3D: Required<
   intensity: 0.75,
   parallaxDepth: 0.7,
   filmGrain: 0.2,
+};
+
+export const DEFAULT_FILM_SCAN_WAVE: Required<FilmScanWaveConfig> = {
+  enabled: false,
+  bandHeight: 20,
+  speedY: 58,
+  amplitudeX: 48,
+  frequency: 0.42,
+  phaseSpeed: 16,
+  bandCount: 2,
+  cornerStar: true,
+};
+
+export const DEFAULT_BEAT_BLUR: Required<
+  Pick<BeatBlurConfig, 'enabled' | 'strength' | 'angleDeg' | 'decay' | 'zoomPunch' | 'onSceneStart'>
+> = {
+  enabled: false,
+  strength: 26,
+  angleDeg: 0,
+  decay: 0.22,
+  zoomPunch: 0.035,
+  onSceneStart: true,
 };
 
 function roundTime(val: number): number {
@@ -95,11 +119,22 @@ export function shiftScriptTiming(script: OverlayScript, deltaSec: number): Over
     };
   });
 
+  const shiftedBeatBlur =
+    script.meta.beatBlur &&
+    Array.isArray(script.meta.beatBlur.beats) &&
+    script.meta.beatBlur.beats.length > 0
+      ? {
+          ...script.meta.beatBlur,
+          beats: script.meta.beatBlur.beats.map((b) => Math.max(0, roundTime(b + deltaSec))),
+        }
+      : script.meta.beatBlur;
+
   return {
     ...script,
     meta: {
       ...script.meta,
       duration: roundTime(Math.max(script.meta.duration, maxEnd)),
+      ...(shiftedBeatBlur ? { beatBlur: shiftedBeatBlur } : {}),
     },
     scenes: shiftedScenes,
   };
@@ -170,6 +205,77 @@ export function applyCinema3DTweak(
         ...script.meta.background,
         cinema3d: nextCinema,
       },
+    },
+  };
+}
+
+export function getResolvedFilmScanWave(script: OverlayScript): Required<FilmScanWaveConfig> {
+  const src = script.meta.filmScanWave ?? script.meta.background.filmScanWave;
+  return {
+    enabled: Boolean(src?.enabled),
+    bandHeight: src?.bandHeight ?? DEFAULT_FILM_SCAN_WAVE.bandHeight,
+    speedY: src?.speedY ?? DEFAULT_FILM_SCAN_WAVE.speedY,
+    amplitudeX: src?.amplitudeX ?? DEFAULT_FILM_SCAN_WAVE.amplitudeX,
+    frequency: src?.frequency ?? DEFAULT_FILM_SCAN_WAVE.frequency,
+    phaseSpeed: src?.phaseSpeed ?? DEFAULT_FILM_SCAN_WAVE.phaseSpeed,
+    bandCount: src?.bandCount ?? DEFAULT_FILM_SCAN_WAVE.bandCount,
+    cornerStar: src?.cornerStar ?? DEFAULT_FILM_SCAN_WAVE.cornerStar,
+  };
+}
+
+export function applyFilmScanWaveTweak(
+  script: OverlayScript,
+  patch: Partial<FilmScanWaveConfig>
+): OverlayScript {
+  const current = getResolvedFilmScanWave(script);
+  const nextWave: FilmScanWaveConfig = {
+    ...current,
+    ...patch,
+  };
+  if (patch.enabled === undefined && (patch.amplitudeX ?? 0) > 0) {
+    nextWave.enabled = true;
+  }
+  return {
+    ...script,
+    meta: {
+      ...script.meta,
+      filmScanWave: nextWave,
+    },
+  };
+}
+
+export function getResolvedBeatBlur(script: OverlayScript) {
+  const src = script.meta.beatBlur ?? script.meta.background.beatBlur;
+  return {
+    enabled: Boolean(src?.enabled),
+    beats: src?.beats,
+    bpm: src?.bpm,
+    offset: src?.offset,
+    strength: src?.strength ?? DEFAULT_BEAT_BLUR.strength,
+    angleDeg: src?.angleDeg ?? DEFAULT_BEAT_BLUR.angleDeg,
+    decay: src?.decay ?? DEFAULT_BEAT_BLUR.decay,
+    zoomPunch: src?.zoomPunch ?? DEFAULT_BEAT_BLUR.zoomPunch,
+    onSceneStart: src?.onSceneStart ?? DEFAULT_BEAT_BLUR.onSceneStart,
+  };
+}
+
+export function applyBeatBlurTweak(
+  script: OverlayScript,
+  patch: Partial<BeatBlurConfig>
+): OverlayScript {
+  const current = getResolvedBeatBlur(script);
+  const nextBeat: BeatBlurConfig = {
+    ...current,
+    ...patch,
+  };
+  if (patch.enabled === undefined && (patch.strength ?? 0) > 0) {
+    nextBeat.enabled = true;
+  }
+  return {
+    ...script,
+    meta: {
+      ...script.meta,
+      beatBlur: nextBeat,
     },
   };
 }

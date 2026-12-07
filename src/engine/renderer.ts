@@ -1,5 +1,7 @@
 import type {
+  BeatBlurConfig,
   Cinema3DConfig,
+  FilmScanWaveConfig,
   FontRole,
   OverlayScene,
   OverlayScript,
@@ -39,6 +41,29 @@ interface ResolvedCinema3D {
   parallaxDepth: number;
   filmGrain: number;
   chromaticAberration: number;
+}
+
+interface ResolvedFilmScanWave {
+  enabled: boolean;
+  bandHeight: number;
+  speedY: number;
+  amplitudeX: number;
+  frequency: number;
+  phaseSpeed: number;
+  bandCount: number;
+  cornerStar: boolean;
+}
+
+interface ResolvedBeatBlur {
+  enabled: boolean;
+  beats: number[];
+  bpm: number | null;
+  offset: number;
+  strength: number;
+  angleDeg: number;
+  decay: number;
+  zoomPunch: number;
+  onSceneStart: boolean;
 }
 
 interface CinemaCameraState {
@@ -385,6 +410,64 @@ export class KineticRenderer {
     };
   }
 
+  private resolveFilmScanWave(): ResolvedFilmScanWave {
+    const raw: FilmScanWaveConfig | undefined =
+      this.script.meta.filmScanWave ?? this.script.meta.background.filmScanWave;
+    if (!raw || !raw.enabled) {
+      return {
+        enabled: false,
+        bandHeight: 20,
+        speedY: 58,
+        amplitudeX: 48,
+        frequency: 0.42,
+        phaseSpeed: 16,
+        bandCount: 2,
+        cornerStar: true,
+      };
+    }
+
+    return {
+      enabled: true,
+      bandHeight: clamp(raw.bandHeight ?? 20, 2, 400),
+      speedY: raw.speedY ?? 58,
+      amplitudeX: clamp(raw.amplitudeX ?? 48, 0, 300),
+      frequency: clamp(raw.frequency ?? 0.42, 0.02, 5),
+      phaseSpeed: raw.phaseSpeed ?? 16,
+      bandCount: clamp(Math.round(raw.bandCount ?? 2), 1, 4),
+      cornerStar: raw.cornerStar ?? true,
+    };
+  }
+
+  private resolveBeatBlur(): ResolvedBeatBlur {
+    const raw: BeatBlurConfig | undefined =
+      this.script.meta.beatBlur ?? this.script.meta.background.beatBlur;
+    if (!raw || !raw.enabled) {
+      return {
+        enabled: false,
+        beats: [],
+        bpm: null,
+        offset: 0,
+        strength: 26,
+        angleDeg: 0,
+        decay: 0.22,
+        zoomPunch: 0.035,
+        onSceneStart: true,
+      };
+    }
+
+    return {
+      enabled: true,
+      beats: Array.isArray(raw.beats) ? raw.beats : [],
+      bpm: typeof raw.bpm === 'number' && raw.bpm >= 20 ? raw.bpm : null,
+      offset: Math.max(0, raw.offset ?? 0),
+      strength: clamp(raw.strength ?? 26, 0, 180),
+      angleDeg: raw.angleDeg ?? 0,
+      decay: clamp(raw.decay ?? 0.22, 0.04, 3),
+      zoomPunch: clamp(raw.zoomPunch ?? 0.035, 0, 0.35),
+      onSceneStart: raw.onSceneStart ?? true,
+    };
+  }
+
   private computeCinemaCamera(t: number, cfg: ResolvedCinema3D): CinemaCameraState {
     if (!cfg.enabled || (cfg.intensity <= 0.001 && cfg.parallaxDepth <= 0.001)) {
       return {
@@ -509,6 +592,11 @@ export class KineticRenderer {
     const mode = this.script.meta.mode;
     const cinemaCfg = this.resolveCinema3D();
     const cam = this.computeCinemaCamera(t, cinemaCfg);
+    const waveCfg = this.resolveFilmScanWave();
+    const beatCfg = this.resolveBeatBlur();
+    const isTransparent =
+      Boolean(this.options.transparentComposite) ||
+      this.script.meta.background.type === 'transparent';
 
     if (mode === 'spotify') {
       this.renderSpotifyMode(t, cinemaCfg, cam);
@@ -516,6 +604,21 @@ export class KineticRenderer {
       this.renderAestheticMode(t, cinemaCfg, cam);
     } else {
       this.renderOverlayMode(t, cinemaCfg, cam);
+    }
+
+    // Draw bottom-left 4-point cornerStar BEFORE scanline wave so the star warps together with the frame
+    if (waveCfg.enabled && waveCfg.cornerStar) {
+      this.drawBottomLeftCornerStar(this.ctx, t, 0.96);
+    }
+
+    // Post-FX 1: Beat Directional Blur (syncs to beats[], bpm, or scene transitions)
+    if (beatCfg.enabled) {
+      this.applyBeatDirectionalBlur(t, beatCfg, isTransparent);
+    }
+
+    // Post-FX 2: Rolling Scanline Wave (narrow sweeping horizontal spike bands)
+    if (waveCfg.enabled && waveCfg.amplitudeX > 0.1) {
+      this.applyFilmScanWave(t, waveCfg, isTransparent);
     }
   }
 
@@ -651,13 +754,15 @@ export class KineticRenderer {
     });
 
     // Plane 3 (Near Foreground): Sparkle Diamonds + Bottom-left color-shifting star + Raindrops
+    const scanWave = this.resolveFilmScanWave();
+    const skipInternalCornerStar = scanWave.enabled && scanWave.cornerStar;
     if (bg.sparkles !== false) {
       this.withCinemaPlane(ctx, cam, 1.72, () => {
         this.drawSparkleDiamonds(
           ctx,
           t,
           1.0,
-          bg.bottomLeftStar !== false && glassWeight > 0.15
+          !skipInternalCornerStar && bg.bottomLeftStar !== false && glassWeight > 0.15
         );
       });
     }
@@ -905,8 +1010,236 @@ export class KineticRenderer {
   }
 
   // =========================================================================
-  // GRAPHIC LAYERS (Stars, Sparkles, Glass Frame, Light Leak, Raindrops, Spotify UI)
+  // ROLLING SCANLINE WAVE (filmScanWave) & BEAT DIRECTIONAL BLUR (beatBlur)
   // =========================================================================
+  private drawBottomLeftCornerStar(
+    ctx: CanvasRenderingContext2D,
+    t: number,
+    opacityScale: number
+  ): void {
+    const { width: W, height: H } = this;
+    const scale = this.getScale();
+    const cycle = (t * 0.65) % CORNER_STAR_PALETTE.length;
+    const idx0 = Math.floor(cycle);
+    const idx1 = (idx0 + 1) % CORNER_STAR_PALETTE.length;
+    const frac = cycle - idx0;
+    const c0 = CORNER_STAR_PALETTE[idx0];
+    const c1 = CORNER_STAR_PALETTE[idx1];
+
+    const bx = W * 0.095;
+    const by = H * 0.875;
+    const beatScale = 1 + 0.12 * Math.sin(t * 4.2);
+
+    this.drawFourPointStar(
+      ctx,
+      bx,
+      by,
+      14 * scale * beatScale,
+      0.19,
+      Math.sin(t * 0.9) * 0.18,
+      c0.fill,
+      c0.glow,
+      (1 - frac) * opacityScale
+    );
+    this.drawFourPointStar(
+      ctx,
+      bx,
+      by,
+      14 * scale * beatScale,
+      0.19,
+      Math.sin(t * 0.9) * 0.18,
+      c1.fill,
+      c1.glow,
+      frac * opacityScale
+    );
+    this.drawFourPointStar(
+      ctx,
+      bx + 16 * scale,
+      by - 11 * scale,
+      6.8 * scale * (1 + 0.15 * Math.cos(t * 5.1)),
+      0.18,
+      -0.2,
+      '#FFFFFF',
+      c1.glow,
+      0.86 * opacityScale
+    );
+  }
+
+  private computeBeatBlurPulse(t: number, cfg: ResolvedBeatBlur): number {
+    let bestPulse = 0;
+    const decay = cfg.decay;
+
+    const evalTrigger = (triggerT: number) => {
+      const dt = t - triggerT;
+      if (dt >= 0 && dt < decay) {
+        const p = Math.pow(1 - dt / decay, 2.15);
+        if (p > bestPulse) bestPulse = p;
+      }
+    };
+
+    // 1. Explicit beat timestamps (e.g. from Tap-to-Sync)
+    for (let i = 0; i < cfg.beats.length; i++) {
+      evalTrigger(cfg.beats[i]);
+    }
+
+    // 2. Constant BPM grid
+    if (cfg.bpm && t >= cfg.offset) {
+      const period = 60 / cfg.bpm;
+      const beatIdx = Math.floor((t - cfg.offset) / period);
+      evalTrigger(cfg.offset + beatIdx * period);
+    }
+
+    // 3. Automatic beat directional punch on every scene cut
+    if (cfg.onSceneStart) {
+      for (let i = 0; i < this.script.scenes.length; i++) {
+        const scStart = this.script.scenes[i].start;
+        if (scStart > 0.05) {
+          evalTrigger(scStart);
+        }
+      }
+    }
+
+    return clamp(bestPulse, 0, 1);
+  }
+
+  private applyBeatDirectionalBlur(
+    t: number,
+    cfg: ResolvedBeatBlur,
+    isTransparent: boolean
+  ): void {
+    const pulse = this.computeBeatBlurPulse(t, cfg);
+    if (pulse <= 0.015 || cfg.strength <= 0.1) return;
+
+    const { ctx, fxCtx, fxCanvas, canvas, width: W, height: H } = this;
+    const hScale = H / 576;
+    const maxDist = cfg.strength * hScale * pulse;
+    const rad = (cfg.angleDeg * Math.PI) / 180;
+    const ux = Math.cos(rad);
+    const uy = Math.sin(rad);
+    const zoom = 1 + cfg.zoomPunch * pulse;
+
+    // Copy current rendered frame to scratch buffer
+    fxCtx.save();
+    fxCtx.clearRect(0, 0, W, H);
+    fxCtx.drawImage(canvas, 0, 0);
+    fxCtx.restore();
+
+    ctx.save();
+    ctx.clearRect(0, 0, W, H);
+    if (!isTransparent && this.script.meta.mode === 'overlay') {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 7 symmetrical Gaussian-weighted directional motion-blur taps
+    const offsets = [-1, -0.66, -0.33, 0, 0.33, 0.66, 1];
+    const weights = [0.09, 0.14, 0.2, 0.34, 0.2, 0.14, 0.09];
+
+    // If opaque non-black backdrop, draw slight overscaled base first so edges never show dark gaps
+    if (!isTransparent && this.script.meta.mode !== 'overlay') {
+      ctx.save();
+      const baseZ = zoom + 0.02 * pulse;
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(baseZ, baseZ);
+      ctx.drawImage(fxCanvas, -W / 2, -H / 2);
+      ctx.restore();
+    }
+
+    for (let i = 0; i < offsets.length; i++) {
+      const shiftX = offsets[i] * maxDist * ux;
+      const shiftY = offsets[i] * maxDist * uy;
+      ctx.save();
+      ctx.globalAlpha = weights[i];
+      ctx.translate(W / 2 + shiftX, H / 2 + shiftY);
+      ctx.scale(zoom, zoom);
+      ctx.drawImage(fxCanvas, -W / 2, -H / 2);
+      ctx.restore();
+    }
+
+    // Peak beat micro-flash sheen
+    if (pulse > 0.35 && !isTransparent) {
+      ctx.fillStyle = `rgba(255, 255, 255, ${(0.07 * (pulse - 0.35)).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    ctx.restore();
+  }
+
+  private applyFilmScanWave(
+    t: number,
+    cfg: ResolvedFilmScanWave,
+    isTransparent: boolean
+  ): void {
+    const { ctx, fxCtx, fxCanvas, canvas, width: W, height: H } = this;
+    const hScale = H / 576;
+    const bandH = Math.max(4, cfg.bandHeight * hScale);
+    const halfH = bandH / 2;
+    const speedYPx = cfg.speedY * hScale;
+    const ampX = cfg.amplitudeX * hScale;
+    const rowStep = Math.max(1, Math.round(hScale));
+    const bandCount = cfg.bandCount;
+
+    // Copy current rendered frame to scratch buffer once
+    fxCtx.save();
+    fxCtx.clearRect(0, 0, W, H);
+    fxCtx.drawImage(canvas, 0, 0);
+    fxCtx.restore();
+
+    const isPureBlackOverlay = !isTransparent && this.script.meta.mode === 'overlay';
+
+    ctx.save();
+    for (let b = 0; b < bandCount; b++) {
+      // Evenly spaced parallel rolling bands sweeping top -> bottom (exact H / bandCount spacing)
+      const bandCenterY =
+        (((t * speedYPx + (b * H) / bandCount) % H) + H) % H;
+
+      for (let relY = -halfH; relY <= halfH; relY += rowStep) {
+        const y = ((Math.round(bandCenterY + relY) % H) + H) % H;
+        const sh = Math.min(rowStep, H - y);
+        if (sh <= 0) continue;
+
+        const u = clamp(relY / Math.max(1, halfH), -1, 1);
+        const env = Math.pow(Math.max(0, Math.cos(u * Math.PI * 0.5)), 1.22);
+        if (env <= 0.01) continue;
+
+        const yNorm = y / hScale;
+        const primary = Math.sin(yNorm * cfg.frequency + t * cfg.phaseSpeed + b * 2.35);
+        const harmonic = Math.sin(
+          yNorm * cfg.frequency * 2.18 - t * cfg.phaseSpeed * 1.38 + b * 1.25
+        );
+        const rawWave = primary * 0.72 + harmonic * 0.28;
+        const spike = Math.sign(rawWave) * Math.pow(Math.abs(rawWave), 0.76);
+        const dx = spike * ampX * env;
+
+        if (Math.abs(dx) < 0.35) continue;
+
+        // Clear original unwarped row first so no ghost duplicate remains underneath
+        ctx.clearRect(0, y, W, sh);
+        if (isPureBlackOverlay) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, y, W, sh);
+        } else if (!isTransparent) {
+          // Edge-clamp stretch to prevent dark tear when shifting opaque backgrounds horizontally
+          if (dx > 0) {
+            ctx.drawImage(fxCanvas, 0, y, 2, sh, 0, y, Math.ceil(dx) + 1, sh);
+          } else {
+            ctx.drawImage(fxCanvas, W - 2, y, 2, sh, W + Math.floor(dx) - 1, y, Math.ceil(-dx) + 2, sh);
+          }
+        }
+
+        // Draw horizontally displaced serrated scanline slice
+        ctx.drawImage(fxCanvas, 0, y, W, sh, dx, y, W, sh);
+
+        // Subtle analog CRT luminance shimmer on strong horizontal spikes
+        const spikeIntensity = Math.abs(dx) / Math.max(1, ampX);
+        if (spikeIntensity > 0.32 && !isTransparent) {
+          ctx.fillStyle = `rgba(255, 255, 255, ${(0.075 * spikeIntensity * env).toFixed(3)})`;
+          ctx.fillRect(0, y, W, sh);
+        }
+      }
+    }
+    ctx.restore();
+  }
   private drawStarField(
     ctx: CanvasRenderingContext2D,
     t: number,
