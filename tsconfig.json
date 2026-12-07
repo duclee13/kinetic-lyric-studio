@@ -18,5 +18,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "scripts", "vite.config.ts", "render-jobs/**/*.json"]
+  "include": ["src", "api", "scripts", "vite.config.ts", "render-jobs/**/*.json"]
 }

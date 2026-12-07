@@ -9,8 +9,6 @@ import {
   Code2,
   Copy,
   Download,
-  Film,
-  Music,
   Pause,
   Play,
   RotateCcw,
@@ -29,6 +27,7 @@ import {
   type RenderMode,
   type SchemaValidationError,
 } from './types/overlay';
+import { CloudRenderPanel } from './components/CloudRenderPanel';
 import { WaveformScrubber } from './components/WaveformScrubber';
 
 type RightTab = 'director' | 'media' | 'tapsync';
@@ -116,11 +115,13 @@ export const App: React.FC = () => {
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [fontsReady, setFontsReady] = useState<boolean>(false);
 
-  // Local media preview state
+  // Local media preview & cloud upload File state
+  const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioName, setAudioName] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [waveformPeaks, setWaveformPeaks] = useState<number[] | null>(null);
 
+  const [bgFile, setBgFile] = useState<File | null>(null);
   const [bgMediaName, setBgMediaName] = useState<string | null>(null);
   const [bgMediaType, setBgMediaType] = useState<'video' | 'image' | null>(null);
   const [bgMediaUrl, setBgMediaUrl] = useState<string | null>(null);
@@ -361,6 +362,7 @@ export const App: React.FC = () => {
     if (!file) return;
     setIsPlaying(false);
     const nextUrl = URL.createObjectURL(file);
+    setAudioFile(file);
     setAudioUrl(nextUrl);
     setAudioName(file.name);
     try {
@@ -371,14 +373,30 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleClearAudio = () => {
+    setIsPlaying(false);
+    setAudioFile(null);
+    setAudioUrl(null);
+    setAudioName(null);
+    setWaveformPeaks(null);
+  };
+
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const nextUrl = URL.createObjectURL(file);
     const isVid = file.type.startsWith('video/');
+    setBgFile(file);
     setBgMediaName(file.name);
     setBgMediaType(isVid ? 'video' : 'image');
     setBgMediaUrl(nextUrl);
+  };
+
+  const handleClearBg = () => {
+    setBgFile(null);
+    setBgMediaUrl(null);
+    setBgMediaName(null);
+    setBgMediaType(null);
   };
 
   // Tap-to-Sync recording (accurate to 0.01s)
@@ -783,154 +801,24 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: MEDIA & CLOUD JOB */}
-          {activeTab === 'media' && (
-            <div className="flex flex-1 flex-col gap-4 p-4">
-              <div className="space-y-2.5">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  1. Xem thử Media trên trình duyệt (Nhẹ, không chạy FFmpeg)
-                </h2>
-
-                {/* Upload Audio */}
-                <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-                  <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Music className="h-4 w-4 shrink-0 text-emerald-400" />
-                    <div className="truncate">
-                      <p className="truncate text-xs font-medium text-zinc-200">
-                        {audioName || 'Nhạc nền (audio.mp3 / .wav / .m4a)'}
-                      </p>
-                      <p className="text-[11px] text-zinc-500">
-                        Tự động vẽ sóng âm Web Audio API & đồng bộ Play/Scrub
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {audioUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsPlaying(false);
-                          setAudioUrl(null);
-                          setAudioName(null);
-                          setWaveformPeaks(null);
-                        }}
-                        className="rounded-lg border border-zinc-700 p-1.5 text-zinc-400 hover:text-rose-400"
-                        title="Gỡ nhạc"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    <label className="cursor-pointer rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/25">
-                      Chọn nhạc
-                      <input
-                        type="file"
-                        accept="audio/*"
-                        onChange={handleAudioUpload}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {/* Upload Background Video / Image */}
-                <div className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-                  <div className="flex items-center gap-2.5 overflow-hidden">
-                    <Film className="h-4 w-4 shrink-0 text-pink-400" />
-                    <div className="truncate">
-                      <p className="truncate text-xs font-medium text-zinc-200">
-                        {bgMediaName || 'Nền POV cho Mode Aesthetic (bg.mp4 / bg.jpg)'}
-                      </p>
-                      <p className="text-[11px] text-zinc-500">
-                        Xem thử lớp kính bo góc & chữ nổi trên video/ảnh thật
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {bgMediaUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBgMediaUrl(null);
-                          setBgMediaName(null);
-                          setBgMediaType(null);
-                        }}
-                        className="rounded-lg border border-zinc-700 p-1.5 text-zinc-400 hover:text-rose-400"
-                        title="Gỡ nền"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    <label className="cursor-pointer rounded-lg border border-pink-500/40 bg-pink-500/15 px-3 py-1.5 text-xs font-medium text-pink-200 transition hover:bg-pink-500/25">
-                      Chọn nền
-                      <input
-                        type="file"
-                        accept="video/*,image/*"
-                        onChange={handleBgUpload}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              {/* GitHub Actions Cloud Render Instructions */}
-              <div className="flex flex-1 flex-col justify-between rounded-xl border border-cyan-500/25 bg-[#080C14] p-3.5">
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
-                      <Cloud className="h-4 w-4" />
-                      2. Quy trình Render MP4 trên GitHub Actions VM (0% tải máy local)
-                    </h3>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-zinc-300">
-                    Đặt file kịch bản và media vào thư mục{' '}
-                    <code className="rounded bg-zinc-800 px-1.5 py-0.5 text-cyan-300">
-                      render-jobs/&lt;job_name&gt;/
-                    </code>{' '}
-                    theo cấu trúc:
-                  </p>
-
-                  <pre className="overflow-x-auto rounded-lg border border-zinc-800 bg-[#05070C] p-2.5 font-mono text-[11px] leading-relaxed text-zinc-300">
-{`render-jobs/my-lyric-job/
- ├── script.json   # Tải từ tab JSON Director
- ├── audio.mp3     # (Tùy chọn) Tự mux AAC 192kbps
- └── bg.mp4        # (Tùy chọn, mode aesthetic) Tự phủ RGBA + vignette`}
-                  </pre>
-
-                  <ol className="list-inside list-decimal space-y-1 text-xs text-zinc-400">
-                    <li>
-                      Commit & push thư mục job lên GitHub (không cần tạo Secret/API Key).
-                    </li>
-                    <li>
-                      Mở tab <strong className="text-zinc-200">Actions → Render Kinetic Lyric Video</strong> → bấm{' '}
-                      <strong className="text-zinc-200">Run workflow</strong>.
-                    </li>
-                    <li>
-                      Nhập <code className="text-emerald-300">job_name</code>, chọn độ phân giải, FPS (30/60), số chunk (1/2/4) rồi tải{' '}
-                      <code className="text-emerald-300">output_&lt;job_name&gt;.mp4</code> ở mục Artifacts.
-                    </li>
-                  </ol>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    copyToClipboard(
-                      'git add render-jobs/\ngit commit -m "chore: add lyric render job"\ngit push',
-                      'gitcmd'
-                    )
-                  }
-                  className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-500/35 bg-cyan-500/10 py-2 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  {copiedLabel === 'gitcmd'
-                    ? 'Đã copy lệnh Git Push!'
-                    : 'Copy lệnh Git Push lên Cloud'}
-                </button>
-              </div>
-            </div>
-          )}
+          {/* TAB 2: MEDIA & CLOUD JOB (kept mounted so live status polling continues across tab switches) */}
+          <div className={activeTab === 'media' ? 'flex flex-1 flex-col overflow-hidden' : 'hidden'}>
+            <CloudRenderPanel
+              activeScript={activeScript}
+              hasSchemaErrors={validationErrors.length > 0}
+              previewWidth={previewWidth}
+              previewHeight={previewHeight}
+              onSelectResolution={handleApplyResolutionToJson}
+              audioFile={audioFile}
+              audioName={audioName}
+              onAudioUpload={handleAudioUpload}
+              onClearAudio={handleClearAudio}
+              bgFile={bgFile}
+              bgName={bgMediaName}
+              onBgUpload={handleBgUpload}
+              onClearBg={handleClearBg}
+            />
+          </div>
 
           {/* TAB 3: TAP-TO-SYNC */}
           {activeTab === 'tapsync' && (
