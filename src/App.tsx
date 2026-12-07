@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -9,12 +10,18 @@ import {
   Code2,
   Copy,
   Download,
+  FileUp,
+  KeyRound,
+  Loader2,
   Pause,
   Play,
+  Rocket,
   RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Undo2,
+  Upload,
   Wand2,
 } from 'lucide-react';
 import { KineticRenderer } from './engine/renderer';
@@ -23,12 +30,24 @@ import { clamp } from './engine/prng';
 import { STUDIO_PRESETS } from './presets';
 import {
   parseAndValidateScriptJson,
+  type BackgroundConfig,
   type OverlayScript,
   type RenderMode,
   type SchemaValidationError,
 } from './types/overlay';
-import { CloudRenderPanel } from './components/CloudRenderPanel';
+import {
+  CLOUD_RESOLUTIONS,
+  CloudRenderPanel,
+} from './components/CloudRenderPanel';
 import { WaveformScrubber } from './components/WaveformScrubber';
+import { formatElapsed, useCloudRender } from './hooks/useCloudRender';
+import {
+  applyBackgroundTweak,
+  clearStoredDraft,
+  loadStoredDraft,
+  saveStoredDraft,
+  shiftScriptTiming,
+} from './utils/scriptTools';
 
 type RightTab = 'director' | 'media' | 'tapsync';
 
@@ -45,6 +64,13 @@ const RESOLUTIONS: ResolutionOption[] = [
   { label: '1080×1920', width: 1080, height: 1920 },
 ];
 
+const TIME_SHIFTS = [
+  { label: '−0.5s', delta: -0.5 },
+  { label: '−0.1s', delta: -0.1 },
+  { label: '+0.1s', delta: 0.1 },
+  { label: '+0.5s', delta: 0.5 },
+];
+
 function formatTimecode(sec: number): string {
   const safe = Math.max(0, sec);
   const mins = Math.floor(safe / 60);
@@ -54,6 +80,14 @@ function formatTimecode(sec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(wholeSec).padStart(2, '0')}.${String(
     clamp(centis, 0, 99)
   ).padStart(2, '0')}`;
+}
+
+function formatClockTime(ts: number): string {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(
+    2,
+    '0'
+  )}:${String(d.getSeconds()).padStart(2, '0')}`;
 }
 
 async function extractWaveformPeaks(file: File, barCount = 220): Promise<number[]> {
@@ -97,19 +131,49 @@ const MODE_BADGE_STYLES: Record<RenderMode, string> = {
   spotify: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
 };
 
+function loadInitialStudioState() {
+  const fallbackPreset = STUDIO_PRESETS[0];
+  const draft = loadStoredDraft();
+  if (draft) {
+    const parsed = parseAndValidateScriptJson(draft.jsonText);
+    if (parsed.valid) {
+      const matchedPreset =
+        STUDIO_PRESETS.find((p) => p.id === draft.presetId)?.id ?? fallbackPreset.id;
+      return {
+        presetId: matchedPreset,
+        jsonText: draft.jsonText,
+        script: parsed.script,
+        errors: [] as SchemaValidationError[],
+        savedAt: draft.savedAt,
+        restoredFromDraft: true,
+      };
+    }
+  }
+  return {
+    presetId: fallbackPreset.id,
+    jsonText: JSON.stringify(fallbackPreset.script, null, 2),
+    script: fallbackPreset.script,
+    errors: [] as SchemaValidationError[],
+    savedAt: null as number | null,
+    restoredFromDraft: false,
+  };
+}
+
 export const App: React.FC = () => {
-  const initialPreset = STUDIO_PRESETS[0];
-  const [activePresetId, setActivePresetId] = useState<string>(initialPreset.id);
+  const [initialState] = useState(loadInitialStudioState);
+
+  const [activePresetId, setActivePresetId] = useState<string>(initialState.presetId);
   const [activeTab, setActiveTab] = useState<RightTab>('director');
 
-  const [jsonText, setJsonText] = useState<string>(() =>
-    JSON.stringify(initialPreset.script, null, 2)
+  const [jsonText, setJsonText] = useState<string>(initialState.jsonText);
+  const [activeScript, setActiveScript] = useState<OverlayScript>(initialState.script);
+  const [validationErrors, setValidationErrors] = useState<SchemaValidationError[]>(
+    initialState.errors
   );
-  const [activeScript, setActiveScript] = useState<OverlayScript>(initialPreset.script);
-  const [validationErrors, setValidationErrors] = useState<SchemaValidationError[]>([]);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(initialState.savedAt);
 
-  const [previewWidth, setPreviewWidth] = useState<number>(initialPreset.script.meta.width);
-  const [previewHeight, setPreviewHeight] = useState<number>(initialPreset.script.meta.height);
+  const [previewWidth, setPreviewWidth] = useState<number>(initialState.script.meta.width);
+  const [previewHeight, setPreviewHeight] = useState<number>(initialState.script.meta.height);
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -126,9 +190,13 @@ export const App: React.FC = () => {
   const [bgMediaType, setBgMediaType] = useState<'video' | 'image' | null>(null);
   const [bgMediaUrl, setBgMediaUrl] = useState<string | null>(null);
 
-  // Tap-to-sync state
+  // Tap-to-sync, drag-drop & toast feedback state
   const [taps, setTaps] = useState<number[]>([]);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState<boolean>(false);
+  const dragDepthRef = useRef<number>(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Refs for Canvas & playback engine
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -141,6 +209,42 @@ export const App: React.FC = () => {
     lastPerfNow: 0,
     virtualTime: 0,
   });
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+      toastTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  const currentResValue = useMemo(() => {
+    const matched = CLOUD_RESOLUTIONS.find(
+      (r) => r.width === previewWidth && r.height === previewHeight
+    );
+    return matched ? matched.value : '1024x576';
+  }, [previewWidth, previewHeight]);
+
+  // Shared Cloud Render Controller (syncs Header CTA + Media & Cloud Job tab + Render History)
+  const cloud = useCloudRender({
+    activeScript,
+    hasSchemaErrors: validationErrors.length > 0,
+    resolution: currentResValue,
+    audioFile,
+    bgFile,
+  });
+
+  // Auto-save draft to localStorage (debounced 400ms)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const savedAt = saveStoredDraft(activePresetId, jsonText);
+      setLastSavedAt(savedAt);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [activePresetId, jsonText]);
 
   // Preload Vietnamese Google Fonts once on mount
   useEffect(() => {
@@ -282,17 +386,32 @@ export const App: React.FC = () => {
   const stepFrame = useCallback(
     (deltaFrames: number) => {
       setIsPlaying(false);
-      const fps = Math.max(1, activeScript.meta.fps || 30);
-      const currFrame = Math.round(currentTime * fps);
+      const fpsVal = Math.max(1, activeScript.meta.fps || 30);
+      const currFrame = Math.round(currentTime * fpsVal);
       const nextFrame = clamp(
         currFrame + deltaFrames,
         0,
-        Math.ceil(activeScript.meta.duration * fps)
+        Math.ceil(activeScript.meta.duration * fpsVal)
       );
-      seekTo(nextFrame / fps);
+      seekTo(nextFrame / fpsVal);
     },
     [activeScript.meta.fps, activeScript.meta.duration, currentTime, seekTo]
   );
+
+  const stepSeconds = useCallback(
+    (deltaSec: number) => {
+      setIsPlaying(false);
+      seekTo(currentTime + deltaSec);
+    },
+    [currentTime, seekTo]
+  );
+
+  // Apply valid script mutation & sync JSON editor cleanly
+  const commitScriptUpdate = useCallback((nextScript: OverlayScript) => {
+    setActiveScript(nextScript);
+    setJsonText(JSON.stringify(nextScript, null, 2));
+    setValidationErrors([]);
+  }, []);
 
   // Handle JSON live edits
   const handleJsonChange = (nextText: string) => {
@@ -306,7 +425,66 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSelectPreset = (presetId: string) => {
+  // Load JSON file (via Import button or Drag & Drop)
+  const loadJsonFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        setJsonText(text);
+        const result = parseAndValidateScriptJson(text);
+        setActiveTab('director');
+        if (result.valid) {
+          setValidationErrors([]);
+          setActiveScript(result.script);
+          setPreviewWidth(result.script.meta.width);
+          setPreviewHeight(result.script.meta.height);
+          setIsPlaying(false);
+          seekTo(0);
+          showToast(`Đã nạp ${file.name} (${result.script.scenes.length} cảnh • ${result.script.meta.mode})`);
+        } else {
+          setValidationErrors(result.errors);
+          showToast(`Đã mở ${file.name} nhưng có ${result.errors.length} lỗi schema.`);
+        }
+      } catch {
+        showToast(`Không đọc được file JSON "${file.name}".`);
+      }
+    },
+    [seekTo, showToast]
+  );
+
+  const loadAudioFile = useCallback(
+    async (file: File) => {
+      setIsPlaying(false);
+      const nextUrl = URL.createObjectURL(file);
+      setAudioFile(file);
+      setAudioUrl(nextUrl);
+      setAudioName(file.name);
+      showToast(`Đã nạp nhạc: ${file.name}`);
+      try {
+        const peaks = await extractWaveformPeaks(file);
+        setWaveformPeaks(peaks);
+      } catch {
+        setWaveformPeaks(null);
+      }
+    },
+    [showToast]
+  );
+
+  const loadBgFile = useCallback(
+    (file: File) => {
+      const nextUrl = URL.createObjectURL(file);
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      const isVid = file.type.startsWith('video/') || ['mp4', 'mov', 'webm'].includes(ext);
+      setBgFile(file);
+      setBgMediaName(file.name);
+      setBgMediaType(isVid ? 'video' : 'image');
+      setBgMediaUrl(nextUrl);
+      showToast(`Đã nạp nền ${isVid ? 'video' : 'ảnh'}: ${file.name}`);
+    },
+    [showToast]
+  );
+
+  const handleSelectPreset = (presetId: string, resetNotice = false) => {
     const found = STUDIO_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
     setIsPlaying(false);
@@ -318,6 +496,10 @@ export const App: React.FC = () => {
     setPreviewWidth(found.script.meta.width);
     setPreviewHeight(found.script.meta.height);
     seekTo(0);
+    if (resetNotice) {
+      clearStoredDraft();
+      showToast(`Đã khôi phục Preset gốc: ${found.label}`);
+    }
   };
 
   const handleApplyResolutionToJson = (w: number, h: number) => {
@@ -325,26 +507,48 @@ export const App: React.FC = () => {
     setPreviewHeight(h);
     const res = parseAndValidateScriptJson(jsonText);
     if (res.valid) {
-      const updated: OverlayScript = {
+      commitScriptUpdate({
         ...res.script,
         meta: {
           ...res.script.meta,
           width: w,
           height: h,
         },
-      };
-      setActiveScript(updated);
-      setJsonText(JSON.stringify(updated, null, 2));
+      });
     }
+  };
+
+  const handleGlobalTimeShift = (deltaSec: number) => {
+    const shifted = shiftScriptTiming(activeScript, deltaSec);
+    commitScriptUpdate(shifted);
+    const sign = deltaSec > 0 ? `+${deltaSec}` : `${deltaSec}`;
+    showToast(`Đã dịch toàn bộ timeline ${sign}s`);
+  };
+
+  const handleQuickTweak = <K extends keyof BackgroundConfig>(
+    key: K,
+    value: BackgroundConfig[K]
+  ) => {
+    const updated = applyBackgroundTweak(activeScript, key, value);
+    commitScriptUpdate(updated);
   };
 
   const handleFormatJson = () => {
     try {
       const parsed = JSON.parse(jsonText);
       setJsonText(JSON.stringify(parsed, null, 2));
+      showToast('Đã format đẹp script.json');
     } catch {
-      // Syntax error already shown in real-time validator banner
+      // Syntax error already shown in validator banner
     }
+  };
+
+  const handleImportJsonInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void loadJsonFile(file);
+    }
+    e.target.value = '';
   };
 
   const handleDownloadJson = () => {
@@ -357,20 +561,10 @@ export const App: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
-  const handleAudioUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAudioUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    setIsPlaying(false);
-    const nextUrl = URL.createObjectURL(file);
-    setAudioFile(file);
-    setAudioUrl(nextUrl);
-    setAudioName(file.name);
-    try {
-      const peaks = await extractWaveformPeaks(file);
-      setWaveformPeaks(peaks);
-    } catch {
-      setWaveformPeaks(null);
-    }
+    if (file) void loadAudioFile(file);
+    e.target.value = '';
   };
 
   const handleClearAudio = () => {
@@ -383,13 +577,8 @@ export const App: React.FC = () => {
 
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const nextUrl = URL.createObjectURL(file);
-    const isVid = file.type.startsWith('video/');
-    setBgFile(file);
-    setBgMediaName(file.name);
-    setBgMediaType(isVid ? 'video' : 'image');
-    setBgMediaUrl(nextUrl);
+    if (file) loadBgFile(file);
+    e.target.value = '';
   };
 
   const handleClearBg = () => {
@@ -399,18 +588,124 @@ export const App: React.FC = () => {
     setBgMediaType(null);
   };
 
+  // Snapshot current canvas frame as PNG
+  const handleSnapshotPng = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (rendererRef.current) {
+      rendererRef.current.renderAtTime(currentTime);
+    }
+    const fpsVal = Math.max(1, activeScript.meta.fps || 30);
+    const frameNum = Math.round(currentTime * fpsVal);
+    const dataUrl = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `snapshot_${activeScript.meta.mode}_f${frameNum}.png`;
+    a.click();
+    showToast(`Đã chụp khung hình Frame #${frameNum} (.png)`);
+  };
+
+  // Smart full-studio Drag & Drop handlers
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!e.dataTransfer.types.includes('Files')) return;
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (e.dataTransfer.types.includes('Files')) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+
+    const files = Array.from(e.dataTransfer.files || []);
+    if (files.length === 0) return;
+
+    for (const file of files) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (ext === 'json' || file.type === 'application/json') {
+        void loadJsonFile(file);
+      } else if (
+        ['mp3', 'wav', 'm4a', 'ogg', 'aac'].includes(ext) ||
+        file.type.startsWith('audio/')
+      ) {
+        void loadAudioFile(file);
+      } else if (
+        ['mp4', 'mov', 'webm', 'jpg', 'jpeg', 'png', 'webp'].includes(ext) ||
+        file.type.startsWith('video/') ||
+        file.type.startsWith('image/')
+      ) {
+        loadBgFile(file);
+      } else {
+        showToast(`Định dạng "${file.name}" chưa được hỗ trợ.`);
+      }
+    }
+  };
+
+  // Header CTA click behavior
+  const handleHeaderCloudCta = () => {
+    if (cloud.phase === 'completed' && cloud.runState?.artifactId) {
+      void cloud.downloadArtifactMp4(
+        cloud.runState.artifactId,
+        cloud.runState.jobName,
+        cloud.runState.artifactName
+      );
+      return;
+    }
+
+    if (cloud.isRunning) {
+      setActiveTab('media');
+      return;
+    }
+
+    if (cloud.health.checked && cloud.health.reachable && !cloud.health.configured) {
+      cloud.setShowPatGuide(true);
+      setActiveTab('media');
+      return;
+    }
+
+    if (activeTab === 'media' && cloud.health.configured && validationErrors.length === 0) {
+      void cloud.startCloudRender();
+    } else {
+      setActiveTab('media');
+    }
+  };
+
   // Tap-to-Sync recording (accurate to 0.01s)
   const recordTap = useCallback(() => {
     const stamp = Number(currentTime.toFixed(2));
     setTaps((prev) => [...prev, stamp]);
   }, [currentTime]);
 
+  // Global keyboard shortcuts (Space, ArrowLeft/Right, Shift+ArrowLeft/Right)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'TEXTAREA' ||
+        tag === 'INPUT' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
         return;
       }
+
       if (e.code === 'Space') {
         e.preventDefault();
         if (activeTab === 'tapsync') {
@@ -422,11 +717,26 @@ export const App: React.FC = () => {
         } else {
           togglePlay();
         }
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          stepSeconds(-1);
+        } else {
+          stepFrame(-1);
+        }
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          stepSeconds(1);
+        } else {
+          stepFrame(1);
+        }
       }
     };
+
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, isPlaying, recordTap, togglePlay]);
+  }, [activeTab, isPlaying, recordTap, stepFrame, stepSeconds, togglePlay]);
 
   const copyToClipboard = async (text: string, label: string) => {
     try {
@@ -446,9 +756,48 @@ export const App: React.FC = () => {
     [activeScript]
   );
   const isPortrait = previewHeight > previewWidth;
+  const bgCfg = activeScript.meta.background;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#090A0F] text-zinc-100">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative flex min-h-screen flex-col bg-[#090A0F] text-zinc-100"
+    >
+      {/* Full-Studio Smart Drag & Drop Overlay */}
+      {isDragOver && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#060911]/85 backdrop-blur-sm">
+          <div className="flex max-w-md flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-emerald-400/70 bg-zinc-900/90 px-8 py-7 text-center shadow-2xl">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-300">
+              <Upload className="h-6 w-6" />
+            </div>
+            <p className="text-base font-bold text-white">
+              Thả file trực tiếp vào Kinetic Lyric Studio
+            </p>
+            <div className="flex flex-wrap justify-center gap-1.5 text-[11px] font-medium">
+              <span className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-emerald-200">
+                .json → JSON Director
+              </span>
+              <span className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2 py-0.5 text-cyan-200">
+                .mp3 / .wav / .m4a → Nhạc nền
+              </span>
+              <span className="rounded-md border border-pink-500/40 bg-pink-500/10 px-2 py-0.5 text-pink-200">
+                .mp4 / .jpg / .png → Nền Aesthetic
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Toast Notification */}
+      {toastMsg && (
+        <div className="pointer-events-none fixed bottom-5 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-emerald-500/40 bg-zinc-900/95 px-4 py-2 text-xs font-medium text-emerald-200 shadow-2xl backdrop-blur">
+          {toastMsg}
+        </div>
+      )}
+
       {/* Hidden media elements for local Web Studio preview */}
       {audioUrl && <audio ref={audioElRef} src={audioUrl} preload="auto" className="hidden" />}
       {bgMediaUrl && bgMediaType === 'video' && (
@@ -482,8 +831,8 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Top Studio Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#0C0E15]/90 px-5 py-3 backdrop-blur">
+      {/* Top Studio Header with Prominent Render Cloud VM CTA & Live Progress */}
+      <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 bg-[#0C0E15]/95 px-5 py-2.5 backdrop-blur">
         <div className="flex items-center gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/20 to-cyan-500/10 text-emerald-400">
             <Sparkles className="h-4 w-4" />
@@ -501,32 +850,131 @@ export const App: React.FC = () => {
                 {activeScript.meta.mode}
               </span>
             </div>
-            <p className="text-xs text-zinc-400">{activeScript.meta.title}</p>
+            <p className="max-w-[320px] truncate text-xs text-zinc-400">
+              {activeScript.meta.title}
+            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {STUDIO_PRESETS.map((preset) => {
-            const selected = activePresetId === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => handleSelectPreset(preset.id)}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                  selected
-                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
-                    : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                }`}
+          {/* Quick Preset Pills */}
+          <div className="hidden items-center gap-1.5 md:flex">
+            {STUDIO_PRESETS.map((preset) => {
+              const selected = activePresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleSelectPreset(preset.id)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    selected
+                      ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                      : 'border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* GitHub Cloud VM Connection Health Pill */}
+          {cloud.health.checked && (
+            cloud.health.configured ? (
+              <span
+                className="hidden items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-300 xl:inline-flex"
+                title={`Kết nối GitHub Repo: ${cloud.health.repo}`}
               >
-                {preset.label}
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+                Cloud VM sẵn sàng
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  cloud.setShowPatGuide(true);
+                  setActiveTab('media');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20"
+                title="Cấu hình biến GH_PAT trên Vercel để kích hoạt Cloud VM"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                {cloud.health.reachable ? 'Gắn GH_PAT' : 'Cấu hình VM'}
               </button>
-            );
-          })}
-          <span className="hidden items-center gap-1.5 rounded-lg border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] font-medium text-cyan-300 xl:inline-flex">
-            <Cloud className="h-3.5 w-3.5" />
-            100% GitHub Actions Render
-          </span>
+            )
+          )}
+
+          {/* Always-Visible Prominent Header Render Cloud VM CTA / Live Progress Pill */}
+          {cloud.isRunning ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab('media')}
+              className="relative inline-flex items-center gap-2 overflow-hidden rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3.5 py-1.5 text-xs font-semibold text-cyan-100 shadow-lg shadow-cyan-500/10 transition hover:bg-cyan-500/25"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
+              <span>
+                {cloud.phase === 'uploading'
+                  ? 'Đang đẩy Job...'
+                  : cloud.phase === 'queued'
+                    ? 'Đang xếp hàng'
+                    : 'Đang render VM...'}
+              </span>
+              <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono text-[10px] text-cyan-200">
+                {formatElapsed(cloud.elapsedSec)}
+              </span>
+              <span
+                className="absolute bottom-0 left-0 h-0.5 bg-gradient-to-r from-emerald-400 via-cyan-300 to-emerald-400 transition-all"
+                style={{
+                  width:
+                    cloud.phase === 'uploading'
+                      ? '20%'
+                      : cloud.phase === 'queued'
+                        ? '45%'
+                        : '80%',
+                }}
+              />
+            </button>
+          ) : cloud.phase === 'completed' && cloud.runState?.artifactId ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={cloud.downloadingArtifactId !== null}
+                onClick={handleHeaderCloudCta}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 px-3.5 py-1.5 text-xs font-bold text-zinc-950 shadow-lg shadow-emerald-500/25 transition hover:from-emerald-300 hover:to-teal-300 disabled:opacity-60"
+              >
+                {cloud.downloadingArtifactId === cloud.runState.artifactId ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Sẵn sàng tải MP4
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('media')}
+                className="rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 text-zinc-300 transition hover:border-zinc-600 hover:text-white"
+                title="Mở bảng Cloud Render"
+              >
+                <Cloud className="h-3.5 w-3.5 text-cyan-400" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={handleHeaderCloudCta}
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 px-3.5 py-1.5 text-xs font-bold text-zinc-950 shadow-lg shadow-emerald-500/20 transition hover:brightness-110"
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  cloud.health.configured
+                    ? 'bg-zinc-950 ring-2 ring-emerald-950/30'
+                    : 'bg-amber-950/80'
+                }`}
+              />
+              <Rocket className="h-3.5 w-3.5" />
+              Render Cloud VM
+            </button>
+          )}
         </div>
       </header>
 
@@ -596,9 +1044,9 @@ export const App: React.FC = () => {
             onSeek={(t) => seekTo(t)}
           />
 
-          {/* Playback Controls + MM:SS.ss & Frame # Readout */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-[#0A0C12] px-3.5 py-2.5">
-            <div className="flex items-center gap-1.5">
+          {/* Playback Controls + Snapshot PNG + MM:SS.ss & Frame # Readout */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-zinc-800/80 bg-[#0A0C12] px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={togglePlay}
@@ -631,7 +1079,7 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => stepFrame(-1)}
                 className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-white"
-                title="Lùi 1 frame"
+                title="Lùi 1 frame (←)"
               >
                 <ChevronLeft className="inline h-3.5 w-3.5" />
                 -1f
@@ -641,14 +1089,24 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => stepFrame(1)}
                 className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-300 transition hover:border-zinc-700 hover:text-white"
-                title="Tiến 1 frame"
+                title="Tiến 1 frame (→)"
               >
                 +1f
                 <ChevronRight className="inline h-3.5 w-3.5" />
               </button>
+
+              <button
+                type="button"
+                onClick={handleSnapshotPng}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-cyan-500/50 hover:text-cyan-200"
+                title="Chụp khung hình hiện tại thành file PNG"
+              >
+                <Camera className="h-3.5 w-3.5 text-cyan-400" />
+                Snapshot PNG
+              </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
               <div className="rounded-md border border-zinc-800 bg-zinc-900/90 px-2.5 py-1 text-emerald-300">
                 {formatTimecode(currentTime)}{' '}
                 <span className="text-zinc-500">
@@ -662,6 +1120,16 @@ export const App: React.FC = () => {
                 </span>
               </div>
             </div>
+          </div>
+
+          {/* Subtle Keyboard Shortcuts & Drag-Drop Hint */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-500">
+            <span>
+              Phím tắt: <kbd className="rounded bg-zinc-800/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">Space</kbd> Play/Pause •{' '}
+              <kbd className="rounded bg-zinc-800/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">←/→</kbd> ±1f •{' '}
+              <kbd className="rounded bg-zinc-800/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">Shift+←/→</kbd> ±1s
+            </span>
+            <span>Kéo thả .json / .mp3 / .mp4 / .jpg vào bất kỳ đâu</span>
           </div>
         </section>
 
@@ -684,7 +1152,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('media')}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+              className={`relative flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
                 activeTab === 'media'
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
@@ -692,6 +1160,12 @@ export const App: React.FC = () => {
             >
               <Cloud className="h-3.5 w-3.5 text-cyan-400" />
               Media & Cloud Job
+              {cloud.isRunning && (
+                <span className="h-2 w-2 animate-pulse rounded-full bg-cyan-400" />
+              )}
+              {cloud.phase === 'completed' && cloud.runState?.artifactId && (
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              )}
             </button>
             <button
               type="button"
@@ -709,8 +1183,8 @@ export const App: React.FC = () => {
 
           {/* TAB 1: JSON DIRECTOR */}
           {activeTab === 'director' && (
-            <div className="flex flex-1 flex-col gap-3 p-4">
-              {/* Preset Quick Cards */}
+            <div className="flex flex-1 flex-col gap-2.5 p-4">
+              {/* Preset Quick Cards + Reset to Original Preset */}
               <div className="grid grid-cols-3 gap-2">
                 {STUDIO_PRESETS.map((p) => {
                   const isSel = activePresetId === p.id;
@@ -719,7 +1193,7 @@ export const App: React.FC = () => {
                       key={p.id}
                       type="button"
                       onClick={() => handleSelectPreset(p.id)}
-                      className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
+                      className={`flex flex-col items-start rounded-xl border p-2 text-left transition ${
                         isSel
                           ? 'border-emerald-500/60 bg-emerald-500/10'
                           : 'border-zinc-800/90 bg-zinc-900/50 hover:border-zinc-700'
@@ -732,24 +1206,135 @@ export const App: React.FC = () => {
                 })}
               </div>
 
-              {/* Schema Validation Status */}
+              {/* Quick Tweaks Bar (synced directly back to JSON) */}
+              <div className="space-y-2 rounded-xl border border-zinc-800/90 bg-[#0A0D14] p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="flex items-center gap-1 text-[11px] font-semibold text-zinc-300">
+                    <SlidersHorizontal className="h-3 w-3 text-cyan-400" />
+                    Chỉnh nhanh hiệu ứng
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {(
+                      [
+                        { key: 'glassFrame', label: 'Khung kính' },
+                        { key: 'sparkles', label: 'Sao 4 cánh' },
+                        { key: 'raindrops', label: 'Giọt mưa' },
+                        { key: 'vignette', label: 'Vignette' },
+                      ] as const
+                    ).map(({ key, label }) => {
+                      const on = Boolean(bgCfg[key]);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => handleQuickTweak(key, !on)}
+                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                            on
+                              ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                              : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-0.5">
+                  <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                    <div className="flex justify-between font-mono">
+                      <span>Mật độ sao</span>
+                      <span className="text-zinc-200">{bgCfg.starCount}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={250}
+                      step={1}
+                      value={bgCfg.starCount}
+                      onChange={(e) => handleQuickTweak('starCount', Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-emerald-400"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1 text-[10px] text-zinc-400">
+                    <div className="flex justify-between font-mono">
+                      <span>Tốc độ trôi Y</span>
+                      <span className="text-zinc-200">{bgCfg.starSpeedY} px/s</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-40}
+                      max={40}
+                      step={0.5}
+                      value={bgCfg.starSpeedY}
+                      onChange={(e) => handleQuickTweak('starSpeedY', Number(e.target.value))}
+                      className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Global Time Shift Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-800/80 bg-[#0A0D14] px-2.5 py-2">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  Dịch nhịp toàn cục:
+                </span>
+                <div className="flex items-center gap-1">
+                  {TIME_SHIFTS.map((sh) => (
+                    <button
+                      key={sh.label}
+                      type="button"
+                      onClick={() => handleGlobalTimeShift(sh.delta)}
+                      className="rounded-md border border-zinc-700/80 bg-zinc-900 px-2 py-1 font-mono text-[11px] font-medium text-zinc-200 transition hover:border-cyan-500/50 hover:text-cyan-200"
+                    >
+                      {sh.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Schema Validation Status + Auto-Save Indicator + Reset Preset */}
               {validationErrors.length === 0 ? (
-                <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200">
                   <span className="flex items-center gap-1.5 font-medium">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                    Schema hợp lệ ({activeScript.scenes.length} cảnh • {totalTokenCount} tokens)
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    Hợp lệ ({activeScript.scenes.length} cảnh • {totalTokenCount} tokens)
                   </span>
-                  <span className="font-mono text-[11px] text-emerald-300/80">
-                    mode=&quot;{activeScript.meta.mode}&quot;
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {lastSavedAt && (
+                      <span className="font-mono text-[10px] text-emerald-300/75">
+                        Đã lưu {formatClockTime(lastSavedAt)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPreset(activePresetId, true)}
+                      className="inline-flex items-center gap-1 rounded border border-emerald-500/35 bg-black/25 px-1.5 py-0.5 text-[10px] text-emerald-200 transition hover:bg-black/40"
+                      title="Xóa bản nháp đang sửa và khôi phục về Preset gốc"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      Reset Preset gốc
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <div className="max-h-28 overflow-y-auto rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-200">
-                  <div className="mb-1 flex items-center gap-1.5 font-semibold text-rose-300">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    Phát hiện {validationErrors.length} lỗi Schema (vẫn giữ bản vẽ hợp lệ gần nhất):
+                <div className="max-h-24 overflow-y-auto rounded-xl border border-rose-500/40 bg-rose-500/10 p-2 text-xs text-rose-200">
+                  <div className="mb-1 flex items-center justify-between gap-1.5 font-semibold text-rose-300">
+                    <span className="flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      {validationErrors.length} lỗi Schema:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPreset(activePresetId, true)}
+                      className="rounded border border-rose-400/40 px-1.5 py-0.5 text-[10px] text-rose-200 hover:bg-rose-500/20"
+                    >
+                      Reset Preset gốc
+                    </button>
                   </div>
-                  <ul className="space-y-1 font-mono text-[11px]">
+                  <ul className="space-y-0.5 font-mono text-[11px]">
                     {validationErrors.map((err, idx) => (
                       <li key={`${err.path}-${idx}`}>
                         <span className="text-rose-300">{err.path}:</span> {err.message}
@@ -764,26 +1349,39 @@ export const App: React.FC = () => {
                 value={jsonText}
                 onChange={(e) => handleJsonChange(e.target.value)}
                 spellCheck={false}
-                className="min-h-[310px] w-full flex-1 resize-y rounded-xl border border-zinc-800 bg-[#07090E] p-3 font-mono text-xs leading-relaxed text-zinc-200 outline-none transition focus:border-emerald-500/60"
-                placeholder="Dán nội dung script.json từ AI Đạo diễn vào đây..."
+                className="min-h-[210px] w-full flex-1 resize-y rounded-xl border border-zinc-800 bg-[#07090E] p-3 font-mono text-xs leading-relaxed text-zinc-200 outline-none transition focus:border-emerald-500/60"
+                placeholder="Dán nội dung script.json hoặc kéo-thả file .json vào Studio..."
               />
 
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={handleFormatJson}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/90 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
-                >
-                  <Wand2 className="h-3.5 w-3.5 text-amber-400" />
-                  Format JSON
-                </button>
+              {/* Action Buttons: Import JSON, Format, Copy, Download */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-2 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/25">
+                    <FileUp className="h-3.5 w-3.5" />
+                    Tải JSON từ máy
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportJsonInput}
+                      className="hidden"
+                    />
+                  </label>
 
-                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleFormatJson}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/90 px-2.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
+                  >
+                    <Wand2 className="h-3.5 w-3.5 text-amber-400" />
+                    Format
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => copyToClipboard(jsonText, 'json')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/90 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800/90 px-2.5 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-700"
                   >
                     <Copy className="h-3.5 w-3.5" />
                     {copiedLabel === 'json' ? 'Đã copy!' : 'Copy'}
@@ -791,7 +1389,7 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleDownloadJson}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download script.json
@@ -804,7 +1402,7 @@ export const App: React.FC = () => {
           {/* TAB 2: MEDIA & CLOUD JOB (kept mounted so live status polling continues across tab switches) */}
           <div className={activeTab === 'media' ? 'flex flex-1 flex-col overflow-hidden' : 'hidden'}>
             <CloudRenderPanel
-              activeScript={activeScript}
+              cloud={cloud}
               hasSchemaErrors={validationErrors.length > 0}
               previewWidth={previewWidth}
               previewHeight={previewHeight}
@@ -915,9 +1513,7 @@ export const App: React.FC = () => {
                 <button
                   type="button"
                   disabled={taps.length === 0}
-                  onClick={() =>
-                    copyToClipboard(JSON.stringify(taps), 'taps')
-                  }
+                  onClick={() => copyToClipboard(JSON.stringify(taps), 'taps')}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-pink-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-pink-400 disabled:opacity-40"
                 >
                   <Copy className="h-3.5 w-3.5" />
