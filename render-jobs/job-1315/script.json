@@ -1,0 +1,884 @@
+{
+  "meta": {
+    "title": "Đêm Trôi Chậm — Share Text Overlay (Ping-Pong 12 Cảnh)",
+    "mode": "overlay",
+    "width": 1024,
+    "height": 576,
+    "fps": 30,
+    "duration": 26.67,
+    "background": {
+      "type": "black",
+      "starCount": 72,
+      "starSpeedY": -8.5,
+      "sparkles": false,
+      "glassFrame": false,
+      "raindrops": false,
+      "vignette": false,
+      "cinema3d": {
+        "enabled": true,
+        "intensity": 1.5,
+        "parallaxDepth": 0.65,
+        "filmGrain": 0.14
+      },
+      "seed": 202601
+    }
+  },
+  "scenes": [
+    {
+      "id": "scene-01-intro",
+      "zone": "center",
+      "start": 0,
+      "end": 2.35,
+      "tokens": [
+        {
+          "id": "s1-tag",
+          "text": "<< ĐÊM TRÔI CHẬM >>",
+          "start": 0.05,
+          "end": 2.35,
+          "fontRole": "condensed",
+          "fontSize": 22,
+          "fontWeight": 300,
+          "scaleX": 0.88,
+          "letterSpacing": 4,
+          "x": 0.5,
+          "y": 0.36,
+          "align": "center",
+          "color": "#E4E4E7",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 12,
+          "animIn": "fade",
+          "animInDuration": 0.35,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s1-main",
+          "text": "Giữa khoảng lặng thành phố",
+          "subText": "( 00:00 • độc thoại )",
+          "start": 0.32,
+          "end": 2.35,
+          "fontRole": "serif",
+          "fontSize": 46,
+          "italic": true,
+          "x": 0.5,
+          "y": 0.5,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 18,
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.2,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          },
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.65,
+          "animOut": "cross-fade"
+        }
+      ]
+    },
+    {
+      "id": "scene-02-left",
+      "zone": "left",
+      "start": 2.15,
+      "end": 4.5,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s2-bracket",
+          "text": "[ tiếng mưa rơi ]",
+          "start": 2.18,
+          "end": 4.5,
+          "fontRole": "cyber",
+          "fontSize": 19,
+          "letterSpacing": 2,
+          "x": 0.29,
+          "y": 0.36,
+          "align": "center",
+          "color": "#D4D4D8",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 10,
+          "animIn": "pop",
+          "animInDuration": 0.25,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s2-script",
+          "text": "ướt nhòe khung cửa",
+          "subText": "|| lặng im ||",
+          "start": 2.42,
+          "end": 4.5,
+          "fontRole": "script",
+          "fontSize": 56,
+          "x": 0.29,
+          "y": 0.5,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#E2E8F0",
+          "glowBlur": 20,
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.6,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-03-right-blink",
+      "zone": "right",
+      "start": 4.3,
+      "end": 6.7,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s3-condensed",
+          "text": "CÒN AI THỨC",
+          "subText": "(x2)  << cùng đêm >>",
+          "start": 4.35,
+          "end": 6.7,
+          "fontRole": "condensed",
+          "fontSize": 62,
+          "fontWeight": 700,
+          "scaleX": 0.78,
+          "letterSpacing": 3,
+          "x": 0.71,
+          "y": 0.47,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 20,
+          "animIn": "scale-pop",
+          "animInDuration": 0.3,
+          "animOut": "fade",
+          "blink": [
+            {
+              "start": 5.05,
+              "end": 5.27,
+              "minOpacity": 0.14
+            },
+            {
+              "start": 5.33,
+              "end": 5.55,
+              "minOpacity": 0.14
+            },
+            {
+              "start": 5.62,
+              "end": 5.84,
+              "minOpacity": 0.18
+            }
+          ],
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-04-inplace-replace",
+      "zone": "center",
+      "start": 6.65,
+      "end": 9.05,
+      "tokens": [
+        {
+          "id": "s4-header",
+          "text": "( đếm ngược từng nhịp )",
+          "start": 6.65,
+          "end": 9,
+          "fontRole": "serif",
+          "fontSize": 20,
+          "italic": true,
+          "x": 0.5,
+          "y": 0.35,
+          "align": "center",
+          "color": "#D4D4D8",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 10,
+          "animIn": "fade",
+          "animOut": "fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s4-rep-1",
+          "text": "MỘT",
+          "start": 6.7,
+          "end": 7.18,
+          "fontRole": "bold",
+          "fontSize": 58,
+          "x": 0.5,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 22,
+          "animIn": "pop",
+          "animInDuration": 0.16,
+          "animOut": "cut"
+        },
+        {
+          "id": "s4-rep-2",
+          "text": "HAI",
+          "start": 7.18,
+          "end": 7.66,
+          "fontRole": "bold",
+          "fontSize": 58,
+          "x": 0.5,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 22,
+          "animIn": "pop",
+          "animInDuration": 0.16,
+          "animOut": "cut"
+        },
+        {
+          "id": "s4-rep-3",
+          "text": "BA",
+          "start": 7.66,
+          "end": 8.14,
+          "fontRole": "bold",
+          "fontSize": 62,
+          "x": 0.5,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 24,
+          "animIn": "scale-pop",
+          "animInDuration": 0.16,
+          "animOut": "cut"
+        },
+        {
+          "id": "s4-rep-4",
+          "text": "KÝ ỨC VỠ TAN",
+          "subText": "[ trong màn sương ]",
+          "start": 8.14,
+          "end": 9.05,
+          "fontRole": "condensed",
+          "fontSize": 60,
+          "fontWeight": 700,
+          "scaleX": 0.84,
+          "letterSpacing": 3,
+          "x": 0.5,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 24,
+          "animIn": "scale-pop",
+          "animInDuration": 0.22,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-05-left-stack",
+      "zone": "left",
+      "start": 8.85,
+      "end": 11.15,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s5-top",
+          "text": "( nếu ngày mai )",
+          "start": 8.9,
+          "end": 11.15,
+          "fontRole": "rounded",
+          "fontSize": 22,
+          "x": 0.28,
+          "y": 0.36,
+          "align": "center",
+          "color": "#E4E4E7",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 12,
+          "animIn": "slide-up",
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s5-mid",
+          "text": "NẮNG KHÔNG VỀ",
+          "start": 9.15,
+          "end": 11.15,
+          "fontRole": "condensed",
+          "fontSize": 52,
+          "fontWeight": 700,
+          "scaleX": 0.82,
+          "letterSpacing": 2,
+          "x": 0.28,
+          "y": 0.49,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 18,
+          "animIn": "pop",
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s5-bot",
+          "text": "trên con dốc cũ...",
+          "start": 9.45,
+          "end": 11.15,
+          "fontRole": "script",
+          "fontSize": 38,
+          "x": 0.28,
+          "y": 0.62,
+          "align": "center",
+          "color": "#F4F4F5",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 15,
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.55,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-06-right-wind",
+      "zone": "right",
+      "start": 10.95,
+      "end": 13.25,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s6-head",
+          "text": "<< GIÓ NGƯỢC CHIỀU >>",
+          "start": 11,
+          "end": 13.25,
+          "fontRole": "condensed",
+          "fontSize": 24,
+          "fontWeight": 300,
+          "letterSpacing": 3,
+          "x": 0.72,
+          "y": 0.37,
+          "align": "center",
+          "color": "#D4D4D8",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 10,
+          "animIn": "fade",
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s6-serif",
+          "text": "Thổi bay lời hứa",
+          "subText": "( ... )   (x2)",
+          "start": 11.25,
+          "end": 13.25,
+          "fontRole": "serif",
+          "fontSize": 46,
+          "italic": true,
+          "x": 0.72,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 18,
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.2,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          },
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.6,
+          "animOut": "cross-fade",
+          "blink": [
+            {
+              "start": 12.35,
+              "end": 12.55,
+              "minOpacity": 0.2
+            },
+            {
+              "start": 12.6,
+              "end": 12.8,
+              "minOpacity": 0.2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-07-full-duet",
+      "zone": "full",
+      "start": 13.05,
+      "end": 15.35,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s7-left",
+          "text": "ANH ĐỨNG ĐỢI",
+          "subText": "[ phía bên này ]",
+          "start": 13.1,
+          "end": 15.35,
+          "fontRole": "condensed",
+          "fontSize": 46,
+          "fontWeight": 700,
+          "scaleX": 0.82,
+          "x": 0.28,
+          "y": 0.43,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 16,
+          "animIn": "slide-up",
+          "animOut": "fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s7-div",
+          "text": "||",
+          "start": 13.4,
+          "end": 15.35,
+          "fontRole": "condensed",
+          "fontSize": 44,
+          "fontWeight": 200,
+          "x": 0.5,
+          "y": 0.49,
+          "align": "center",
+          "color": "#A1A1AA",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 10,
+          "animIn": "pop",
+          "animOut": "fade"
+        },
+        {
+          "id": "s7-right",
+          "text": "EM BƯỚC QUA",
+          "subText": "( chẳng ngoảnh lại )",
+          "start": 13.65,
+          "end": 15.35,
+          "fontRole": "condensed",
+          "fontSize": 46,
+          "fontWeight": 700,
+          "scaleX": 0.82,
+          "x": 0.72,
+          "y": 0.55,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 16,
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.5,
+          "animOut": "fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-08-left-replace",
+      "zone": "left",
+      "start": 15.25,
+      "end": 17.45,
+      "tokens": [
+        {
+          "id": "s8-label",
+          "text": "[ nhịp tim khuya ]",
+          "start": 15.25,
+          "end": 17.45,
+          "fontRole": "cyber",
+          "fontSize": 18,
+          "letterSpacing": 2,
+          "x": 0.3,
+          "y": 0.37,
+          "align": "center",
+          "color": "#D4D4D8",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 8,
+          "animIn": "fade",
+          "animOut": "fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s8-w1",
+          "text": "CHẠM",
+          "start": 15.35,
+          "end": 15.95,
+          "fontRole": "serif",
+          "fontSize": 52,
+          "italic": true,
+          "x": 0.3,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 20,
+          "animIn": "pop",
+          "animInDuration": 0.16,
+          "animOut": "cut"
+        },
+        {
+          "id": "s8-w2",
+          "text": "LẶNG",
+          "start": 15.95,
+          "end": 16.55,
+          "fontRole": "serif",
+          "fontSize": 52,
+          "italic": true,
+          "x": 0.3,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 20,
+          "animIn": "pop",
+          "animInDuration": 0.16,
+          "animOut": "cut"
+        },
+        {
+          "id": "s8-w3",
+          "text": "RƠI...",
+          "subText": "<< âm vang >>",
+          "start": 16.55,
+          "end": 17.45,
+          "fontRole": "serif",
+          "fontSize": 54,
+          "italic": true,
+          "x": 0.3,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 22,
+          "animIn": "scale-pop",
+          "animInDuration": 0.2,
+          "animOut": "cross-fade",
+          "blink": [
+            {
+              "start": 16.95,
+              "end": 17.2,
+              "minOpacity": 0.16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scene-09-right-unspoken",
+      "zone": "right",
+      "start": 17.3,
+      "end": 19.65,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s9-script",
+          "text": "Những điều chưa nói",
+          "start": 17.35,
+          "end": 19.65,
+          "fontRole": "script",
+          "fontSize": 56,
+          "x": 0.7,
+          "y": 0.45,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 20,
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.65,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s9-sub",
+          "text": "[ giữ lại riêng mình ]  (x2)",
+          "start": 17.75,
+          "end": 19.65,
+          "fontRole": "rounded",
+          "fontSize": 21,
+          "x": 0.7,
+          "y": 0.59,
+          "align": "center",
+          "color": "#E4E4E7",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 12,
+          "animIn": "slide-up",
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-10-center-climax",
+      "zone": "center",
+      "start": 19.45,
+      "end": 21.85,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s10-pre",
+          "text": "<< DÙ XA CÁCH >>",
+          "start": 19.5,
+          "end": 21.85,
+          "fontRole": "condensed",
+          "fontSize": 23,
+          "fontWeight": 300,
+          "letterSpacing": 4,
+          "x": 0.5,
+          "y": 0.37,
+          "align": "center",
+          "color": "#E4E4E7",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 12,
+          "animIn": "fade",
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s10-main",
+          "text": "VẪN NHỚ TÊN NHAU",
+          "subText": "|| mãi mãi ||",
+          "start": 19.78,
+          "end": 21.85,
+          "fontRole": "bold",
+          "fontSize": 50,
+          "letterSpacing": 2,
+          "x": 0.5,
+          "y": 0.51,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 24,
+          "animIn": "scale-pop",
+          "animInDuration": 0.32,
+          "animOut": "cross-fade",
+          "blink": [
+            {
+              "start": 20.8,
+              "end": 21.02,
+              "minOpacity": 0.18
+            },
+            {
+              "start": 21.08,
+              "end": 21.3,
+              "minOpacity": 0.18
+            }
+          ],
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-11-full-bridge",
+      "zone": "full",
+      "start": 21.7,
+      "end": 24.15,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s11-top",
+          "text": "( giữa muôn vàn ánh sao )",
+          "start": 21.75,
+          "end": 24.15,
+          "fontRole": "serif",
+          "fontSize": 32,
+          "italic": true,
+          "x": 0.44,
+          "y": 0.42,
+          "align": "center",
+          "color": "#F4F4F5",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 16,
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.65,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        },
+        {
+          "id": "s11-sketch",
+          "text": "tựa như giấc chiêm bao",
+          "start": 22.15,
+          "end": 24.15,
+          "fontRole": "sketch",
+          "fontSize": 54,
+          "x": 0.56,
+          "y": 0.56,
+          "align": "center",
+          "color": "#FFFFFF",
+          "glowColor": "#FFFFFF",
+          "glowBlur": 18,
+          "animIn": "slide-up",
+          "animInDuration": 0.45,
+          "animOut": "cross-fade",
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.18,
+            "effect": "blur-fade",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "scene-12-outro-mint",
+      "zone": "center",
+      "start": 23.95,
+      "end": 26.67,
+      "transitionIn": "cross-fade",
+      "tokens": [
+        {
+          "id": "s12-final",
+          "text": "Bình yên nhé, người từng thương",
+          "subText": "<< kết thúc • hẹn gặp lại >>",
+          "start": 24.05,
+          "end": 26.67,
+          "fontRole": "serif",
+          "fontSize": 46,
+          "italic": true,
+          "x": 0.5,
+          "y": 0.49,
+          "align": "center",
+          "color": "#D1E8CE",
+          "glowColor": "#A7F3D0",
+          "glowBlur": 22,
+          "wordByWord": {
+            "mode": "even",
+            "wordDuration": 0.22,
+            "effect": "glow-surge",
+            "layout": "inline-center",
+            "blurPx": 6,
+            "enabled": false
+          },
+          "animIn": "wipe-ltr",
+          "animInDuration": 0.85,
+          "animOut": "fade",
+          "animOutDuration": 0.55
+        }
+      ]
+    }
+  ]
+}
